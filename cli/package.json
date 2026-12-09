@@ -1,0 +1,42 @@
+{
+  "name": "@eventium/cli",
+  "version": "0.2.0",
+  "description": "Eventium CLI - an agentic coding assistant for the terminal.",
+  "keywords": [
+    "eventium",
+    "cli",
+    "agent",
+    "coding-agent",
+    "atlas"
+  ],
+  "license": "Apache-2.0",
+  "author": "Titan Virtual Corp. <info@titanvx.com>",
+  "homepage": "https://developer.eventium.ai/tools/cli/",
+  "type": "module",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "bin": {
+    "eventium": "./dist/main.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "stamp": "node ../scripts/stamp-build.mjs",
+    "prebuild": "npm run build --prefix ../runtime",
+    "build": "npm run stamp && tsup",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run typecheck && vitest run",
+    "start": "node --experimental-strip-types src/main.ts"
+  },
+  "devDependencies": {
+    "@eventium/agent-runtime": "file:../runtime",
+    "@types/node": "22.10.2",
+    "tsup": "8.3.5",
+    "typescript": "5.7.2",
+    "vitest": "2.1.8"
+  }
+}
