@@ -297,7 +297,7 @@ export class McpClient {
           'MCP-Protocol-Version': PROTOCOL_VERSION,
           // Canonical scope headers for the DEVELOPER lane. The server resolves
           // NO project from the credential, so every memory operation needs
-          // these two, non-empty, or `_canonical_d20k_identity` raises on the
+          // these two, non-empty, or the server's identity check raises on the
           // first `tools/call`. Sent only when a project id was supplied,
           // because `initialize`/`tools/list` never reach that check and a
           // discovery-only probe legitimately omits the project. The session id

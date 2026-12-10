@@ -45,8 +45,8 @@
  *
  * ## It must not assert an Atlas release
  *
- * Phase 2 measured it: no product-path interface reports an Atlas runtime
- * release identity — 44 TPS paths, none exposing version, health, status,
+ * Measured on the product path: no interface reports an Atlas runtime
+ * release identity — no engine path exposes version, health, status,
  * release or capability, and the only runtime identifier emitted anywhere is
  * `X-Eventium-Backend-Build`, a digest of the API backend. So nothing here
  * records which Atlas release took the write. Building against that field
