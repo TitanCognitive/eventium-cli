@@ -81,18 +81,15 @@ describe('the published artifact', () => {
    * runtime. Apache-2.0 makes source disclosure intentional, so that was
    * not the problem — what the source SAYS was.
    *
-   * `auth.ts` states that the production authorization server does not
-   * verify the PKCE verifier, names the pin it was measured against, and
-   * describes the measurement. That is a live weakness on a running
-   * service, and a public registry is the wrong place for it. Publication
-   * is owner-exclusive and pending, so it would have gone out with the
-   * first `npm publish`.
+   * Source comments are written for whoever maintains this code. They quote
+   * measurements, name where a behaviour was read from, and record why an
+   * approach was rejected — useful in the repository, and none of it part of
+   * the public interface of a downloaded package.
    *
-   * The comment is correct and stays. Recording that PKCE is decorative
-   * until a fix deploys is what stops this client claiming a protection
-   * it does not have. The defect was an internal engineering note
-   * reaching a PUBLICATION artifact, so the fix is structural —
-   * `sourcesContent: false` — and covers the notes written next month.
+   * So the fix is structural rather than an edit to any one comment:
+   * `sourcesContent: false` for the map, and whitespace minification for the
+   * bundle, which is the only esbuild option that strips comments. Both cover
+   * the notes written next month.
    */
   it('embeds no source text in anything it publishes', () => {
     for (const file of files.filter((name) => name.endsWith('.map'))) {

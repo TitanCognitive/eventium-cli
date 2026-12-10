@@ -39,6 +39,17 @@ import { runFeedback } from './commands/feedback.js';
 import { runUndo } from './commands/undo.js';
 import { helpText } from './commands/help.js';
 
+/**
+ * The published bundle is built with whitespace minification, which is the only
+ * esbuild option that strips comments and so the only one that keeps
+ * development notes out of a published package. It costs newlines, which is
+ * what raw stack traces count, so enable the source map the package ships.
+ *
+ * The map carries mappings and no source text, so this restores `file:line`
+ * without re-exposing the TypeScript that `sourcesContent = false` removed.
+ */
+process.setSourceMapsEnabled(true);
+
 export type CommandHandler = (context: Context, args: ParsedArgs) => Promise<number>;
 
 const COMMANDS: Record<string, CommandHandler> = {

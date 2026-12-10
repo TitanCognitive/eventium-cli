@@ -479,9 +479,9 @@ describe('a rejected authorization code', () => {
  *
  * The bodies below are real shapes, not invented ones. The production
  * response was fetched on 2026-11-20 and the mismatch/declared shapes come
- * from the resolver in `backend/app.py` on the lineage production actually
- * runs — which is `feat/devx-sandbox-20261108`, not `main`. `main`'s response
- * has no `commit_sha_source` at all, so its absence is a case rather than an
+ * from the service's own commit resolver, on the lineage production actually
+ * runs rather than its default one. The default lineage's response has no
+ * `commit_sha_source` at all, so its absence is a case rather than an
  * oversight.
  */
 describe('describeHealth', () => {

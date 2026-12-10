@@ -9,25 +9,33 @@ export default defineConfig({
   sourcemap: true,
   banner: { js: '#!/usr/bin/env node' },
   noExternal: ['@eventium/agent-runtime'],
-  // Mappings WITHOUT the source text.
+  // Mappings WITHOUT the source text, and the BUNDLE without comments.
   //
   // `sourcesContent` embedded 63 files and ~512,000 characters -- the
   // complete TypeScript of this package and the bundled runtime -- into
-  // `dist/*.map`, which `npm pack` ships. Among it, `auth.ts` states that
-  // the production authorization server does not verify the PKCE
-  // verifier, names the pin it was measured against, and describes the
-  // measurement. That is a live weakness on a running service, and a
-  // public registry is the wrong place for it.
+  // `dist/*.map`, which `npm pack` ships. Source comments are written for
+  // whoever maintains this code: they quote measurements and record why an
+  // approach was rejected, none of which is part of the public interface of
+  // a downloaded package.
   //
-  // The comment itself is correct and stays: recording that PKCE is
-  // decorative until a fix deploys is what stops this client claiming a
-  // protection it does not have. The defect was an internal engineering
-  // note reaching a PUBLICATION artifact.
+  // Two outlets, one concern, and only the first was closed at first. The
+  // map is handled by `sourcesContent = false`. The bundle needs
+  // `minifyWhitespace`: esbuild removes comments only when minifying, and
+  // `legalComments: 'none'` does not do it, these being ordinary comments
+  // rather than legal ones. It is the narrowest option that works -- it
+  // collapses whitespace and strips comments but does NOT mangle
+  // identifiers, so names stay readable in diagnostics.
   //
-  // Class-level rather than an edit to that one comment, so the notes
-  // written next month are covered too. Stack traces keep file and line;
-  // only the embedded text goes.
+  // Collapsing newlines would otherwise cost stack-trace line numbers, so
+  // `main.ts` enables source-map support at startup; the map ships with
+  // mappings and no source text, which is what makes that safe.
+  //
+  // Class-level rather than an edit to any one comment, so the notes written
+  // next month are covered too. Verified in the published bytes by
+  // `scripts/check-no-source-comments.mjs`, because a configured build and a
+  // built artifact are different claims.
   esbuildOptions(options) {
     options.sourcesContent = false;
+    options.minifyWhitespace = true;
   },
 });

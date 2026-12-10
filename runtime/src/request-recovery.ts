@@ -69,10 +69,9 @@ import type { CollectionOutcome } from './collections.js';
  *
  * ## Where this comes from, and what it is NOT evidence of
  *
- * Implemented by Phase 5 at `c6322af` on
- * `fix/apex-typed-page-refusals-20261129`, branched off the R1 RC. **Not
+ * Implemented server-side against a release candidate, but **not
  * deployed.** Today's server collapses sixteen store conditions into one
- * untyped 503, so every entry below is unreachable until that branch is the
+ * untyped 503, so every entry below is unreachable until that work is the
  * deployed pin — and the client must keep working in the meantime, which is
  * why this is additive and nothing depends on a reason arriving.
  *

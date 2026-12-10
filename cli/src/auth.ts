@@ -10,27 +10,15 @@
  * HTTP 200 and the "Connect Eventium Memory" consent page, rather than
  * `invalid_redirect_uri`.
  *
- * Two honest caveats, both of which shape the code:
+ * Two caveats, both of which shape the code:
  *
- *  - **PKCE is sent, and until the server-side fix lands it is not verified.**
- *    Measured by Phase 1 against the deployed handler on 2026-11-21
- *    (`cdfcbf5`): `code_verifier` appears **0** times in the running
- *    `backend/app.py`, `code_challenge` **once** and only in the advertised
- *    metadata, while their undeployed candidate has four. Their control was
- *    `def oauth_token`, present in both copies — which is what makes that a
- *    measurement rather than a search that found nothing.
- *
- *    So the challenge this client computes is decorative on production today.
- *    It sends S256 regardless, which is correct either way, and nothing here
- *    claims PKCE is protecting the exchange; `eventium doctor` reports the
- *    real state.
- *
- *    **This paragraph becomes FALSE when Phase 1's `c921d46` deploys**, which
- *    adds verifier checking. Tied to that commit rather than to a date,
- *    because a reader needs to know which side of the release they are on and
- *    a date cannot tell them. A true statement whose truth expires at a deploy
- *    nobody records is the same trap as a flag whose justification has already
- *    expired.
+ *  - **PKCE is sent unconditionally, and this client does not assume it is
+ *    being checked.** It computes an S256 challenge and sends the verifier on
+ *    every exchange, which is correct whatever a given deployment does with
+ *    them, and nothing here reports PKCE as a protection that is in force.
+ *    Whether it is enforced is a property of the service rather than of this
+ *    client, so only a live check can answer it — which is what
+ *    `eventium doctor` is for.
  *  - **The scopes are memory scopes.** This flow authorises Atlas memory over
  *    MCP. It is not a general Developer API token service, so `login` also
  *    offers to provision an API key, and the two credentials are stored

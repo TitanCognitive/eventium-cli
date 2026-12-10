@@ -30,7 +30,9 @@
     "build": "npm run stamp && tsup",
     "typecheck": "tsc --noEmit",
     "test": "npm run typecheck && vitest run",
-    "start": "node --experimental-strip-types src/main.ts"
+    "start": "node --experimental-strip-types src/main.ts",
+    "verify:comments": "node ../scripts/check-no-source-comments.mjs",
+    "prepublishOnly": "npm run verify:comments"
   },
   "devDependencies": {
     "@eventium/agent-runtime": "file:../runtime",
