@@ -10,7 +10,7 @@
  *
  * REUSE, NOT NEW SURFACE. This calls `GET /api/projects`, which already
  * exists and is deployed — one of the seven table-generated resource
- * collections (`unified_chat/resources.py:188`). No new endpoint, no new
+ * collections on the server. No new endpoint, no new
  * transport, no new config key, and the classification is the same shared
  * `fetchCollection` the workspace list uses.
  *
@@ -34,9 +34,9 @@
  * ON THE PUBLISHED CONTRACT. `/api/projects` is absent from
  * `/api/openapi.json` — measured, not assumed: 42 published operations
  * contain no `/api/projects` operation at all, while two parameterised
- * workspace sub-paths ARE published. So an API-key caller reaches it today
- * only because the UNPUBLISHED branch is audit-only
- * (`API_KEY_CONTRACT_STRICT`, default false). Recorded as an exposure in
+ * workspace sub-paths ARE published. So an API-key caller's access to it
+ * is not covered by the published contract and may be refused wherever
+ * the contract gate applies. Recorded as an exposure in
  * `test/contract.test.ts` rather than left implicit.
  */
 
@@ -203,7 +203,7 @@ export async function runProjects(context: Context, _args: ParsedArgs): Promise<
           style.dim(
             '  This is an account grant, not a problem with your credential or this CLI,\n' +
               '  and signing in again will not change it. The entitlement is granted on the\n' +
-              '  account; ask your Eventium owner or check the Developer Portal.\n\n',
+              '  account; ask your account administrator or check the Developer Portal.\n\n',
           ),
       );
       return 1;
@@ -218,7 +218,7 @@ export async function runProjects(context: Context, _args: ParsedArgs): Promise<
     case 'method-not-allowed':
       // This route is `/api/projects`, and under `/api` a 405 cannot be told
       // apart from absence — the CORS catch-all answers 405 for both, which
-      // Phase 2 confirmed on 2026-12-02 with `GET /api/dev/sandbox-key` and a
+      // was confirmed on 2026-12-02 with `GET /api/dev/sandbox-key` and a
       // nonexistent sibling returning IDENTICAL 405 bodies. So
       // `methodNotAllowed` declines for this family and this branch should not
       // be reachable. It still says something TRUE rather than asserting

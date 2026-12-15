@@ -2,7 +2,7 @@
  * Embedding the agent runtime — the example the Agent Runtime guide publishes.
  *
  * This file exists so the published example cannot drift from the API. It is
- * compiled by `npm run typecheck`, and `devtools/cli/test/docs.test.ts`
+ * compiled by `npm run typecheck`, and `cli/test/docs.test.ts`
  * asserts that the snippet in `agent-runtime.html` is this file's body. So a
  * change to `createRuntime`'s options, to `AgentLoop.run`, or to the transport
  * constructor breaks the build rather than silently making the documentation

@@ -21,6 +21,7 @@ import {
   type Worktree,
 } from '@eventium/agent-runtime';
 import { Renderer } from '../ui/render.js';
+import { runRemoteExec } from './exec-remote.js';
 
 /**
  * `EX_TEMPFAIL`. Published in this CLI's own documentation as "a transient
@@ -31,6 +32,12 @@ import { Renderer } from '../ui/render.js';
 const EX_TEMPFAIL = 75;
 
 export async function runExec(context: Context, args: ParsedArgs): Promise<number> {
+  // `--remote` runs the task ON Apex rather than the local runtime over a worktree. Branched here
+  // (not a separate command) so `eventium exec` is one verb with a local and a remote mode.
+  if (flagBoolean(args, 'remote') === true) {
+    return runRemoteExec(context, args);
+  }
+
   const instruction = args.positionals.join(' ').trim();
 
   if (instruction === '') {

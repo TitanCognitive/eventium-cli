@@ -2,9 +2,9 @@
  * The plan tool, and the gap it closed.
  *
  * `plan` was in the `AgentEvent` union and written into session checkpoints,
- * and NOTHING EVER EMITTED ONE. The type, the persistence and — after I had
- * just added it — the panel's renderer all existed for an event that could not
- * occur. Found by checking whether the UI work I had done would ever run.
+ * and NOTHING EVER EMITTED ONE. The type, the persistence and — once
+ * it had been added — the panel's renderer all existed for an event that could not
+ * occur. Found by checking whether that UI work would ever run.
  *
  * A plan inferred from the model's prose would be a guess that looks like a
  * fact: it changes whenever the wording does, and it cannot express that step

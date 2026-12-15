@@ -19,7 +19,7 @@
  * RFC 6749 §5.1 makes `expires_in` only RECOMMENDED, so a server omitting it
  * is legitimate — and the record then cannot distinguish "this token does not
  * expire" from "nobody told us when it does". A boolean collapses them to the
- * favourable reading, permanently. Phase 5 named the family: **a single field
+ * favourable reading, permanently. The family has a name: **a single field
  * carrying two questions, defaulting toward the favourable one.**
  *
  * ## And there is no refresh token, which is what makes the clock matter

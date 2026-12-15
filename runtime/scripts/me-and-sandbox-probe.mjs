@@ -1,25 +1,25 @@
 #!/usr/bin/env node
 /**
- * Read-only developer-identity probe for identity B, over the REST lane
+ * Read-only developer-identity probe, over the REST lane
  * (api.eventium.ai). Captures:
- *   - GET /api/me/capabilities   -> R1D-002 evidence (entitlement, not spend)
+ *   - GET /api/me/capabilities   -> entitlement evidence (entitlement, not spend)
  *   - GET /api/me/scopes         -> what the credential authorizes
  *   - GET /api/developer/sandbox -> the AUTHORITATIVE quota counter: usage.mcp
  *                                   (LIVE), usage.rest (INERT), window, window_start
  *
- * Why two endpoints and not one (Phase 2, measured): /api/me/capabilities answers
+ * Why two endpoints and not one (measured): /api/me/capabilities answers
  * what the credential is ENTITLED to, not what it has SPENT — using it as a counter
  * is a correct reading of the wrong subject. The spend counter lives on
  * /api/developer/sandbox -> usage.mcp. Record window_start too: a window rollover
  * between a before/after pair turns a real increment into an apparent zero. And
- * usage.mcp is per-KEY on the current build (the DEVX_M5 defect), so a delta here
+ * usage.mcp is counted per KEY on the current build, so a delta here
  * measures THIS key's walk, not account quota.
  *
  * Read-only. Never metered (only the two MCP sandbox routes call meter()). The key
  * is read from the environment only, never printed; every line is masked.
  *
  * Exit: 0 = got HTTP responses (the evidence is the bodies; 200 vs 403 is for the
- * ledger writer to judge — a 403 is a finding, not a probe failure); 2 = no
+ * reader to judge — a 403 is a finding, not a probe failure); 2 = no
  * credential; 3 = infra (no response after retries).
  */
 
@@ -98,7 +98,7 @@ async function main() {
   if (sandbox.status !== undefined) anyResponse = true;
 
   // Extract the authoritative counter explicitly, so the before/after delta is
-  // read the same way Phase 2 reads it.
+  // read the same way every time.
   if (sandbox.ok && sandbox.body && typeof sandbox.body === 'object') {
     const usage = sandbox.body.usage ?? {};
     log('');
@@ -107,7 +107,7 @@ async function main() {
     log(`  usage.rest  = ${JSON.stringify(usage.rest)}  <- INERT (known defect); do not assert`);
     log(`  window      = ${JSON.stringify(sandbox.body.window ?? usage.window)}`);
     log(`  window_start= ${JSON.stringify(sandbox.body.window_start ?? usage.window_start)}  <- record: a rollover voids a delta`);
-    log('  NOTE: usage.mcp is per-KEY on this build (DEVX_M5), so a delta measures THIS walk, not account quota.');
+    log('  NOTE: usage.mcp is per-KEY on this build, so a delta measures THIS walk, not account quota.');
   }
 
   if (!anyResponse) {
@@ -115,7 +115,7 @@ async function main() {
     process.exit(3);
   }
   log('');
-  log('Probe complete. Bodies above are the evidence; 200 vs 403 is the ledger writer’s to judge.');
+  log('Probe complete. Bodies above are the evidence; 200 vs 403 is the reader’s to judge.');
   process.exit(0);
 }
 

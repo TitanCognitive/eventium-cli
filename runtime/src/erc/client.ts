@@ -2,9 +2,9 @@
  * The ERC client SDK — ERC-02 criterion (c).
  *
  * This is the client side of the protocol specified in
- * `devtools/docs/erc/ERC-02-PROTOCOL.md` and enumerated as data in
+ * the ERC-02 protocol specification and enumerated as data in
  * `./protocol.ts`. It is a typed facade: each client→relay message maps onto a
- * transport, and the read messages reuse the R1 reattach/recovery/refusal code
+ * transport, and the read messages reuse the existing reattach/recovery/refusal code
  * verbatim rather than growing a second idea of what `/v1` means. §4 of the
  * spec says `request.events` "is backed by the `/v1` GET"; so are the other
  * reads here.
@@ -34,15 +34,15 @@
  *    ID` resumes a stream of EVENTS (`requestEvents`), which is a different
  *    thing wearing a similar name.
  *  - **No E2E encryption claim (§2.4).** Nothing here asserts it, and the
- *    threat model (criterion (d)) is Phase 1's to review before any such claim.
+ *    threat model (criterion (d)) must be reviewed before any such claim.
  *  - **Version negotiation is exact (§3).** `initialize` refuses a peer whose
  *    version this build has never seen rather than reporting it compatible.
  *
  * ## Credential (§5, OPEN)
  *
- * `X-Api-Key`, the only live client credential, passed to the wrapped R1
+ * `X-Api-Key`, the only live client credential, passed to the wrapped
  * functions unchanged. This is the working assumption the spec marks OPEN: if
- * Phase 2 introduces a device-credential class it changes the one field
+ * a device-credential class is introduced it changes the one field
  * `apiKey` is read from and nothing else here.
  */
 
@@ -118,7 +118,7 @@ export interface ErcClientOptions {
   readonly apiKey: string;
   readonly fetchImpl?: typeof fetch;
   /**
-   * The transport for the one message with no R1 equivalent, `approval.decide`.
+   * The transport for the one message with no existing equivalent, `approval.decide`.
    * Optional because every read works without it; a decide without it is
    * `rejected` rather than throwing, so a client that never decides needs no
    * transport. No live default: a missing transport must not silently become a

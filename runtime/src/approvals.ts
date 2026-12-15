@@ -1,23 +1,23 @@
 /**
  * Correlating an approval across the two channels that deliver it.
  *
- * ## The measured contract, from Phase 5 at the deployed ref
+ * ## The measured contract, on the deployed build
  *
  * An approval reaches a client on **both** channels, not one:
  *
- *  - as a stream event `approval.required` (`eventium_apex/api/v1.py:2337`),
+ *  - as a stream event `approval.required`,
  *    `durability="audit"`, appended to the durable store *before* it is yielded;
  *  - and via `GET /v1/approvals` / `GET /v1/approvals/{id}`, plus the
  *    decision-ack.
  *
- * It also **replays**: `tests/test_api_v1.py:2432-2438` replays
+ * It also **replays**: the service's own tests replay
  * `/v1/chat/stream` with `Last-Event-ID: "0"`, asserts the replayed text is
  * **byte-identical**, and asserts `approval.required` is among those events. So
  * a reconnect gets a pending approval back.
  *
  * ## The trap this module exists for
  *
- * `_approval_timestamp` (`api/v1.py:3495`) documents that the approval document
+ * The server's approval-timestamp handling documents that the approval document
  * reaches the client **twice through different encoders**:
  *
  * | channel | renders UTC as |
@@ -73,8 +73,8 @@ function usable(value: unknown): value is string {
  * the same millisecond would have matched.
  *
  * The fallback is removed because it is now known to be unreachable on a
- * well-formed document and harmful on a malformed one. `_approval_payload`
- * (`api/v1.py:3514`) is the single builder for **all four** channels -- the
+ * well-formed document and harmful on a malformed one. The server has a
+ * single payload builder for **all four** channels -- the
  * stream event, the list, the read and the decision-ack -- with `approval_id`
  * as its first field. So the id is present and identically named everywhere,
  * which makes the two-encoder `Z` versus `+00:00` asymmetry **unreachable**

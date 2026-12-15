@@ -4,17 +4,17 @@
  * ## Why these cases exist at all
  *
  * The response model requires `sessions` and sets `extra="forbid"`, so Apex
- * cannot emit any of the documents below. I had treated that as a reason not to
- * handle them. Phase 2's rule, after the same reasoning left a gap in their own
- * fixtures, is the correction:
+ * cannot emit any of the documents below. That was first treated as a reason not to
+ * handle them. The rule adopted after the same reasoning left a gap in the
+ * contract fixtures is the correction:
  *
  * > **"The server cannot emit this" is not a reason to omit the case.** A
  * > fixture's job is to teach a client what to do with what ARRIVES, and what
  * > arrives has been through a proxy. The client is where a truncated,
  * > re-encoded or mixed-up document lands.
  *
- * On this platform that is not hypothetical: the shared edge proxy is
- * CPU-starved and returns intermittent 502s, and a truncated or wrong-document
+ * That is not hypothetical: an edge proxy under load
+ * returns intermittent 502s, and a truncated or wrong-document
  * response is exactly what a proxy under load produces.
  *
  * ## What the probe found, which was worse than "unhandled"
@@ -121,7 +121,7 @@ describe('an UNRECOGNISED state value is disclosed, not absorbed', () => {
     expect(described?.status).toBe('disconnected');
     expect(described?.presence).toBeUndefined();
     expect(described?.nonconforming).toMatch(/not one of ABSENT, PRESENT or TERMINAL/);
-    // Named deliberately: AWAITING_APPROVAL is the state Phase 5 asserts ABSENT
+    // Named deliberately: AWAITING_APPROVAL is the state the service asserts ABSENT
     // from the vocabulary, so if it ever appears this says so rather than
     // silently treating it as nothing attached.
     expect(described?.nonconforming).toContain('AWAITING_APPROVAL');

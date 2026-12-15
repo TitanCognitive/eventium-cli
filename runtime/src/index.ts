@@ -147,6 +147,7 @@ export {
 export { reconstructBefore } from './diff/reconstruct.js';
 export {
   memoryTools,
+  memoryCredential,
   MEMORY_MCP_URL,
   MEMORY_TOOL_NAMES,
   type MemoryToolsResult,
@@ -412,6 +413,26 @@ export {
   type ProjectSessionsDocument,
   type ProjectSessionsOutcome,
 } from './project-sessions.js';
+export {
+  createProject,
+  createSession,
+  listProjects,
+  type CreatedSession,
+  type CreateProjectOutcome,
+  type CreateSessionOutcome,
+  type ListProjectsOutcome,
+  type ProjectRow,
+  type SessionSpec,
+} from './remote-session.js';
+export {
+  mapStreamEvent,
+  startRemoteExecution,
+  type ApprovalPolicy,
+  type RemoteTurnEvent,
+  type RemoteTurnRequest,
+  type RemoteTurnStart,
+  type WorkflowMode,
+} from './remote-turn.js';
 
 export {
   bindingFailed,

@@ -1,10 +1,10 @@
 /**
  * The client may not claim an execution finished unless it saw it finish.
  *
- * ## The six statuses are the owner's mandate
+ * ## The six statuses are a product requirement
  *
  * `running · disconnected · awaiting-approval · reconnecting · completed ·
- * failed`, and execution survival after client disconnection is a mandatory R1
+ * failed`, and execution survival after client disconnection is a mandatory
  * requirement — resume-from-cursor on a NEW turn is explicitly not an
  * acceptable substitute.
  *
@@ -127,7 +127,7 @@ describe('silence is never completion', () => {
 
 describe('cancellation is a reason, not a status', () => {
   it('carries cancelled as an ending without inventing a seventh status', () => {
-    // The owner's status list has no `cancelled`, and requirement 6 asks only
+    // The required status list has no `cancelled`, and requirement 6 asks only
     // that it be DISTINGUISHED from transport disconnection. So it rides as a
     // reason beside the status.
     const execution = view();

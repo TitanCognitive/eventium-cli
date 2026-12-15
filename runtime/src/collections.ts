@@ -14,7 +14,7 @@
  * table and a QuickPick are genuinely different.
  *
  * ALL SEVEN RESOURCE COLLECTIONS ARE TABLE-GENERATED SERVER-SIDE
- * (`unified_chat/resources.py:188` `RESOURCE_SPECS`), which is why they answer
+ * (from one table of resource specifications), which is why they answer
  * so uniformly — and also why none of them appears in a source scan for a
  * route decorator. That is a fact about the server worth knowing before
  * concluding one of these routes does not exist.
@@ -95,8 +95,9 @@ export function classifyRefusal(
     // Measured 2026-11-28 against api.eventium.ai with a stored execution key,
     // the live refusal displayed as "Atlas access required" -- matching
     // neither alternative -- so the real gate classified as generic
-    // `forbidden`. I concluded the regex was looking for codes nobody emits
-    // and added the observed PROSE as an alternative. That worked, and it was
+    // `forbidden`. The first conclusion was that the regex was looking for
+    // codes nobody emits, and the observed PROSE was added as an alternative.
+    // That worked, and it was
     // the symptom.
     //
     // The full body says otherwise:
@@ -298,8 +299,8 @@ export async function fetchCollection<T>(
         //   /api/api-keys                                        ->  keys
         //   /api/skills                                          ->  skills
         //
-        // Source-corroborated by Phase 2 from the handlers (resources.py:2910,
-        // and the generic RESOURCE_SPECS `collection()` view that registers
+        // Source-corroborated from the server's handlers (the generic,
+        // table-driven collection view that registers
         // /api/projects and five siblings), NOT measured on the wire: the Atlas
         // entitlement gate refuses this credential before a body is returned,
         // so `items` has never been exercised against a live 200 from here.

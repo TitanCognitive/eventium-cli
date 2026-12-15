@@ -29,8 +29,8 @@
  * — `localhost` arriving as `::1` while nothing listens there — was the
  * plausible worry. The binding constraint is that the authorization server's
  * redirect allow-list prefixes are `http://127.0.0.1:` and `http://localhost:`
- * and **`http://[::1]:` is not among them** (Phase 1 read the list, Phase 7
- * probed it refused). So a v6 loopback redirect is rejected by the server even
+ * and **`http://[::1]:` is not among them** (a live probe
+ * was refused). So a v6 loopback redirect is rejected by the server even
  * when something is listening on it. This line is load-bearing rather than
  * stylistic.
  */
@@ -64,7 +64,7 @@ export interface TokenResponse {
    * The id of the credential this response issued, when the server names it.
    *
    * Not an OAuth-standard parameter — RFC 6749 §5.1 permits additional ones —
-   * and absent from servers predating Phase 1's 7f75d92. An identifier, not a
+   * and absent from servers predating its introduction. An identifier, not a
    * secret: it is what the keys console already lists. It is what lets
    * `logout --revoke` revoke *this* credential instead of enumerating an
    * account and asking a human which row to destroy.

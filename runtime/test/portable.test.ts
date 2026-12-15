@@ -217,7 +217,7 @@ describe('continuityForResume', () => {
       continuityForResume(
         { surface: 'cli', workspaceRoot: 'C:\\Users\\dev\\API' },
         'vscode',
-        'c:\\users\\dev\\api-next',
+        'c:\\users\\dev\\api-staging',
       ).level,
     ).toBe('conversation-only');
   });

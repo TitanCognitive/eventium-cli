@@ -4,8 +4,8 @@
  * ## EVIDENCE BOUNDARY — read this before citing any result here
  *
  * Every response below is a **controlled fixture** built from
- * `f3c9cab:eventium_apex/api/v1.py` (`exact_request_events`) and
- * `f3c9cab:eventium_apex/contracts/models.py` (`StreamEvent`). **No response
+ * the server's request-events handler and
+ * its `StreamEvent` contract model. **No response
  * from this route has ever been observed**: this client's credential is
  * refused by the Atlas entitlement gate on every `/v1` surface.
  *
@@ -306,11 +306,11 @@ describe('the refusals that are not credential problems', () => {
     // It fed `"Request event page exceeds the recovery contract"` and
     // asserted a `page-too-large` category. That string lives in the
     // handler's page-shrink branch, which is DEAD CODE: an event over
-    // 256 KiB is refused by the store (registry.py:2501) and the page budget
-    // is 1 MiB (api/v1.py:73), so one event cannot overflow a page and the
+    // 256 KiB is refused by the store and the page budget
+    // is 1 MiB, so one event cannot overflow a page and the
     // branch never runs. A controlled fixture is only as good as the
-    // contract it was built from, and mine had been built from a branch
-    // rather than from what the wire carries.
+    // contract it was built from, and this one had been built from a code
+    // branch rather than from what the wire carries.
     //
     // What an oversized event ACTUALLY produces is this: the handler catches
     // (KeyError, TypeError, ValueError) around the store read and answers
@@ -403,26 +403,26 @@ describe('what the client does NOT carry out of an event', () => {
 
 describe('what the server actually sends, after a reachability correction', () => {
   /**
-   * This block used to test forward-compatibility for a status change Phase 5
-   * was going to make to the page-size 503 — asserting the category still
+   * This block used to test forward-compatibility for a status change the
+   * server was expected to make to the page-size 503 — asserting the category still
    * fired at 409, 422 and 400.
    *
    * The repair is not coming, because the branch is dead: an event over
    * 256 KiB is refused by the store and the page budget is 1 MiB, so one
-   * event cannot overflow a page. **I had asked what the status and sentence
-   * would become and built for the answer; the real answer was that it never
+   * event cannot overflow a page. **The client was built for what the status and
+   * sentence would become; the real answer was that the branch never
    * fires.** Asking what a thing will become assumes it happens — and a
    * forward-compatible hook on dead code is still a hook on dead code.
    *
-   * Phase 5 deliberately did NOT patch the dead branch's status, which is the
-   * better call: it would have shown as a repair in the diff and to me, while
+   * The server deliberately did NOT patch the dead branch's status, which is the
+   * better call: it would have shown as a repair in the diff, while
    * the live defect — fourteen store conditions collapsed into one sentence —
    * stayed. A fix that changes nothing is worse than none, because it closes
    * the question.
    */
 
   it('keeps the no-progress guard even once the server stops needing it', async () => {
-    // Phase 5 is making the empty-page case stop setting `has_more`, which
+    // The server is changing the empty-page case to stop setting `has_more`, which
     // will make this branch unreachable against a repaired server. It stays:
     // a client that loops forever when a server regresses is not made safe
     // by the server currently not regressing.
@@ -435,10 +435,10 @@ describe('what the server actually sends, after a reachability correction', () =
   });
 });
 
-describe('the typed refusal vocabulary, built against c6322af and NOT deployed', () => {
+describe('the typed refusal vocabulary, built against an undeployed server change', () => {
   /**
-   * EVIDENCE BOUNDARY: Phase 5 implemented these at `c6322af` on a branch off
-   * the R1 RC. **Not deployed.** Today's server collapses sixteen store
+   * EVIDENCE BOUNDARY: these are implemented server-side on a branch off
+   * the release candidate. **Not deployed.** Today's server collapses sixteen store
    * conditions into one untyped 503, so every case below is unreachable
    * against production and the client must keep working without a reason
    * ever arriving. These assert the client's handling of a contract that
@@ -446,7 +446,7 @@ describe('the typed refusal vocabulary, built against c6322af and NOT deployed',
    *
    * Branching on `reason` rather than on the sentence is load-bearing:
    * `event_too_large` reads "Request event exceeds the recovery PAGE
-   * contract", which my original regex `/exceeds the recovery contract/`
+   * contract", which the original regex `/exceeds the recovery contract/`
    * does not match. A sentence is prose; the code is the contract.
    */
 
@@ -465,7 +465,7 @@ describe('the typed refusal vocabulary, built against c6322af and NOT deployed',
   });
 
   it('makes a stale cursor SELF-HEALING with last_sequence', async () => {
-    // The field I asked Phase 5 for, scoped by them to this reason alone
+    // A field added at this client's request, scoped by the server to this reason alone
     // because on the withheld bucket it would leak a history length for a
     // request that may not be the caller's.
     const t = transport([
@@ -483,11 +483,11 @@ describe('the typed refusal vocabulary, built against c6322af and NOT deployed',
   });
 
   it('LEAVES RETRYABILITY TO THE SERVER, not to the table', async () => {
-    // THE BUG THIS CAUGHT IN MY OWN CHANGE. I returned on every named
-    // reason, which would have failed the three concurrent-read
+    // THE BUG THIS CAUGHT IN THE CHANGE THAT ADDED IT. The code returned on
+    // every named reason, which would have failed the three concurrent-read
     // inconsistencies on their first attempt and made this client's table
-    // the retry authority — the second authority I had just written a
-    // comment promising not to create.
+    // the retry authority — the second authority a comment in the same
+    // change promised not to create.
     let attempts = 0;
     const t = {
       calls: [] as string[],
@@ -536,7 +536,7 @@ describe('the typed refusal vocabulary, built against c6322af and NOT deployed',
 
 describe('the disclosure boundary on last_sequence, mirrored client-side', () => {
   it('does NOT surface last_sequence on any reason but cursor_ahead_of_history', () => {
-    // Phase 5 scoped this field to one reason deliberately: on the withheld
+    // The server scopes this field to one reason deliberately: on the withheld
     // bucket it would leak a history LENGTH for a request that may not be
     // the caller's, which is the same oracle the four unnamed refusals exist
     // to avoid. They assert it server-side even if a future raise site

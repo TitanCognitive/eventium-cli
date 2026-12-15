@@ -4,9 +4,9 @@
  * ## The fixtures are read from the server, not from the parser
  *
  * Every field name below comes from the server's own public projections:
- * `PUBLIC_RESOURCE_FIELDS['project']` (`unified_chat/resources.py:282`) and
- * `PUBLIC_REPOSITORY_BINDING_FIELDS` (`resources.py:403`), with the binding
- * attached as `repository` by `_public_resource` (`resources.py:2088`).
+ * the public field list for a project and the public field list for a
+ * repository binding, with the binding
+ * attached as `repository` by the server's public-resource projection.
  *
  * This matters because the workspace version of this file was written the
  * other way round. Its interface guessed `id` and `name`; the route sends

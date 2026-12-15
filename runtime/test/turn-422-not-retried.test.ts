@@ -2,13 +2,13 @@
  * A 422 `INVALID_MESSAGES` on the turn route is answered ONCE, and the
  * server's sentence reaches the user.
  *
- * WHY THIS FILE EXISTS. Phase 2 is tightening `_validate_message` so a
+ * WHY THIS FILE EXISTS. The server's message validation is being tightened so a
  * malformed `tool_result.content` is refused with 422 `INVALID_MESSAGES`
  * instead of being walked by the provider adapter and reported as
- * `PROVIDER_UNAVAILABLE retryable=true`. They asked this side to confirm the
+ * `PROVIDER_UNAVAILABLE retryable=true`. This confirms the client's
  * retry and display path handles 422 on the turn route.
  *
- * The before/after they measured is the whole reason this matters:
+ * The measured before/after is the whole reason this matters:
  *
  *   BEFORE  200 + SSE, then `error PROVIDER_UNAVAILABLE retryable=true`
  *   AFTER   422 + JSON, `INVALID_MESSAGES retryable=false`
@@ -26,7 +26,7 @@ import { describe, expect, it } from 'vitest';
 import { EventiumGatewayTransport } from '../src/transport/gateway.js';
 import { normaliseGatewayError } from '../src/errors.js';
 
-/** The body Phase 2 measured, verbatim from their AFTER arm. */
+/** The measured body, verbatim from the AFTER arm. */
 const INVALID_MESSAGES_422 = {
   error: {
     code: 'INVALID_MESSAGES',

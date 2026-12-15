@@ -6,7 +6,7 @@
  *
  * `eventium memory remember` shipped sending `memory_store { content: <text> }`.
  * The broker's tool is `memory_store(text: str[min_length=1], payload=None,
- * index_phrasings=None)` (atlas_mcp/server.py), so every write was refused at
+ * index_phrasings=None)`, so every write was refused at
  * the server with "text Field required" and nothing was ever stored through the
  * CLI product path. `memory list` sent `{ limit }` where the server parameter is
  * `count`, so `--limit` was silently ignored.

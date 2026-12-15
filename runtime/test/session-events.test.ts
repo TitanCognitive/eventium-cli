@@ -2,12 +2,12 @@
  * Durable replay from a cursor, and the fail-open hazard it exists to catch.
  *
  * `GET /v1/sessions/{id}/events` is in the deployed proxy table, reads
- * `Last-Event-ID`, and streams SSE through `_after_cursor`. Requirement 4's
+ * `Last-Event-ID`, and streams SSE through an after-cursor filter. Requirement 4's
  * "without starting duplicate execution" is satisfied by the METHOD: a GET
  * cannot have create-if-absent semantics, so replay is safe from a client with
  * no execution transport.
  *
- * THE HAZARD: `_after_cursor` returns the ENTIRE history for an unknown cursor,
+ * THE HAZARD: that filter returns the ENTIRE history for an unknown cursor,
  * with no field saying it did. A client that does not check presents a
  * screenful of already-seen output as progress. The check has to be an
  * inference, because the response cannot be asked.

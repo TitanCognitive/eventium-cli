@@ -4,7 +4,7 @@
  * ## The property worth a test, and why a pure predicate would not prove it
  *
  * The server argues in writing that the grant must be an explicit developer
- * action and never a side effect (`developer_sandbox.py:583-588`). The claim
+ * action and never a side effect. The claim
  * this file has to establish is therefore not "a predicate returns false" but
  * **nothing is sent** — so the gate is exercised through the built binary
  * against a recording server, and the assertion is on what that server
@@ -123,9 +123,9 @@ describe('the grant is gated, measured by what reaches the server', () => {
   });
 
   it('🔴 a successful grant tells the developer nothing only WE can act on', async () => {
-    // The criterion, applied to this lane's own output rather than only
-    // recommended to Phase 2. This line used to name `mcp_user_roles` and the
-    // 0 → 1 row count, which is this campaign's acceptance signal: true,
+    // The criterion, applied to this CLI's own output rather than only
+    // recommended to others. This line used to name `mcp_user_roles` and the
+    // 0 → 1 row count, which is an internal acceptance signal: true,
     // internal, and unactionable by the person reading it. Asserted on the
     // rendered output rather than on the source, because what matters is what
     // reaches the terminal.
@@ -139,7 +139,7 @@ describe('the grant is gated, measured by what reaches the server', () => {
 
   it('status reads with GET and nothing else', async () => {
     // Licensed as side-effect-free by the server's own
-    // `test_reading_writes_no_authority`, and pinned here so a later edit
+    // tests, and pinned here so a later edit
     // cannot quietly make the unprompted call a write.
     const { status } = await run(['mcp', 'access']);
     expect(status).toBe(0);
@@ -195,9 +195,9 @@ describe('a refusal names which gate said no', () => {
   });
 
   it('🔴 tells a developer a green portal and this 403 are BOTH correct', () => {
-    // The state Phase 2 confirmed is reachable by design: the portal signs in
-    // with a browser session, whose branch of `_resolve_request_user` returns
-    // before the entitlement gate, while an API key passes through it. So a
+    // A state that is reachable by design: the portal signs in
+    // with a browser session, which the entitlement gate does not apply to,
+    // while an API key passes through it. So a
     // developer can enable external access, see a green panel, and be refused
     // here — with both surfaces telling the truth. Without this sentence the
     // only conclusion available is that one of them is broken, which sends
@@ -209,8 +209,8 @@ describe('a refusal names which gate said no', () => {
   });
 
   it('treats a 5xx as a failure to answer, not as a verdict on the account', () => {
-    // The shared edge proxy is CPU-starved and returns intermittent 502s. One
-    // probe is not a verdict on this infrastructure.
+    // An edge proxy can return intermittent 502s. One
+    // probe is not a verdict on the account.
     const advice = advise(502);
     expect(advice).toMatch(/retry/i);
     expect(advice).not.toMatch(/\baccess is off\b/i);

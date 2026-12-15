@@ -150,7 +150,7 @@ export interface ExecutionLabel {
 /**
  * The one place a session's state becomes words.
  *
- * All six of the owner's statuses are covered. `completed` renders **`ended`**
+ * All six of the required statuses are covered. `completed` renders **`ended`**
  * and never green, because a discovery row cannot say whether the work
  * succeeded.
  */
@@ -192,7 +192,7 @@ export function executionLabel(session: DiscoveredSession): ExecutionLabel {
       // contract to document a gap. The note is the mechanism for a fact worth
       // showing beside the word, and both surfaces already render notes.
       //
-      // WHEN PHASE 5's STARTUP SWEEP LANDS, this note and the comment above it
+      // WHEN THE SERVER-SIDE STARTUP SWEEP LANDS, this note and the comment above it
       // are deleted together. `request-state.test.ts` is what brings someone
       // back to do it deliberately; this is the second site that sweep must
       // cover, and it is named there so the fix does not land in one place and

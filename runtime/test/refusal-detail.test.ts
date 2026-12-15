@@ -189,7 +189,7 @@ describe('the entitlement gate, whose real wording was measured not assumed', ()
   it('does NOT widen to any 403 that merely mentions Atlas', () => {
     // The over-matching control. Matching on `atlas` alone would classify
     // every Atlas-related refusal as an account grant, which would send
-    // developers to the owner for a problem they could fix themselves.
+    // developers to an account administrator for a problem they could fix themselves.
     expect(classifyRefusal(403, 'Atlas rule rejected this write', ANY_PATH)?.kind).toBe('forbidden');
     expect(classifyRefusal(403, 'project access denied', ANY_PATH)?.kind).toBe('forbidden');
     expect(classifyRefusal(403, 'atlas memory bank is read-only', ANY_PATH)?.kind).toBe('forbidden');
@@ -290,7 +290,7 @@ describe('the two readers of one envelope, compared deliberately', () => {
    * differently depending on which command made the request — and the half
    * that dropped the remedy left the developer an accurate dead end.
    *
-   * Phase 1 observed the same shape ACROSS clients: two independent readers
+   * The same shape was observed ACROSS clients: two independent readers
    * of one contract, one divergence in the first place anybody looked. These
    * tests are that comparison done on purpose rather than discovered.
    */

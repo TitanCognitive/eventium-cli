@@ -8,6 +8,7 @@
 
 import type { Style } from '../ui/terminal.js';
 import { VERSION } from '../version.js';
+import { memoryDetail, memoryUsageActions } from './memory-actions.js';
 
 interface CommandHelp {
   usage: string;
@@ -99,12 +100,17 @@ const COMMANDS: Record<string, CommandHelp> = {
     detail:
       'For scripts and CI. Streams progress to stderr and the final answer to stdout, so the answer ' +
       'can be piped. Non-interactive by default, which means every action needing confirmation is ' +
-      'DENIED rather than assumed: grant what the task needs with --permission-mode or allow rules.',
+      'DENIED rather than assumed: grant what the task needs with --permission-mode or allow rules. ' +
+      'With --remote the task runs ON Apex (its workspace) instead of the local runtime.',
     flags: [
       ['--quiet', 'Suppress tool activity; print only the final answer.'],
       ['--json', 'Emit the result as JSON, including the session id and usage.'],
       ['--permission-mode <mode>', 'Use trusted to permit workspace writes without prompting.'],
       ['--max-steps <n>', 'Stop after this many turns. Default: 40, and each turn is one request.'],
+      ['--remote', 'Run the task on Apex rather than locally. Requires a plan with apex_workspace.'],
+      ['--project <id-or-name>', 'With --remote: the existing project to run in (resolved by id or name).'],
+      ['--create-project <name>', 'With --remote: create a project inline for this run (first-run path).'],
+      ['--engineer', 'With --remote: engineer mode (may write). Needs the artifact_execution capability.'],
     ],
   },
   resume: {
@@ -244,11 +250,13 @@ const COMMANDS: Record<string, CommandHelp> = {
     detail: 'Shows the active model, permission mode, the tools the agent may use, and their risk tiers.',
   },
   memory: {
-    usage: 'eventium memory [recall <query> | list | status]',
-    summary: 'Inspect the project memory the agent can reach.',
-    detail:
-      'Memory lives in Atlas and is reached through the governed Eventium MCP tools, never directly. ' +
-      'Nothing is uploaded by this command; it reads what is already stored for your scope.',
+    // Generated from the dispatcher's own table. A hand-written line here listed
+    // three of eight actions and said nothing was uploaded, above `remember`.
+    // The command name is written out here, as for every other entry; only the
+    // list of actions is generated.
+    usage: `eventium memory [${memoryUsageActions()}]`,
+    summary: 'Read, store and configure the project memory the agent can reach.',
+    detail: memoryDetail(),
   },
   mcp: {
     usage: 'eventium mcp [tools | call <tool> | endpoint | access [enable | revoke]]',

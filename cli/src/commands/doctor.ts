@@ -67,9 +67,9 @@ interface CheckResult {
  * How long to wait before calling a probe unanswered.
  *
  * 45s, not the 20s this started at, and the number comes from measurement
- * rather than taste. Phase 7 sampled the MCP health path three times in one
- * pass and saw 6.8s, 12.3s and 15.8s — on an endpoint that returns a tiny JSON
- * body. The shared edge is CPU-starved, so a 20s cutoff sits close enough to
+ * rather than taste. The MCP health path was sampled three times in one
+ * pass and took 6.8s, 12.3s and 15.8s — on an endpoint that returns a tiny JSON
+ * body. The shared edge can be slow under load, so a 20s cutoff sits close enough to
  * the observed spread that an ordinary slow response would have been reported
  * as no response: a timeout presented as a verdict about the service.
  *
@@ -80,7 +80,7 @@ const PROBE_TIMEOUT_MS = 45_000;
 
 /**
  * Three attempts, because one probe is not a verdict on this infrastructure.
- * Phase 7 measured 502, 200, 502 on the *same* path within twenty seconds —
+ * Measured: 502, 200, 502 on the *same* path within twenty seconds —
  * a single sample would have reported the service healthy or down depending
  * on which way the coin came up.
  */
@@ -186,8 +186,8 @@ export function summarise(results: readonly CheckResult[]): {
   const warnings = count('warn');
   const skipped = count('skip');
 
-  // `results.length > 0` is not defensive padding. Phase 7 measured
-  // `summarise([])` returning `clean: true` with the sentence "everything was
+  // `results.length > 0` is not defensive padding. Without it,
+  // `summarise([])` returned `clean: true` with the sentence "everything was
   // checked" -- `all()` over an empty sequence, sitting inside the fix for
   // that exact family. The strengthened wording made it worse rather than
   // better: the old "everything CHECKED is working" was merely vacuous on an
@@ -260,7 +260,7 @@ export function credentialCheck(
   // NAMED BY PURPOSE, not just by presence.
   //
   // This read `API key stored, memory token unexpired` — accurate, and it
-  // collapsed the distinction the owner tripped over: they held both,
+  // collapsed the distinction a user tripped over: they held both,
   // read "Signed in", and `eventium exec` returned 403. Three separate
   // facts live here and the row reported one.
   //
@@ -312,26 +312,25 @@ export function credentialCheck(
     );
   }
 
-  // WHICH key, not just whether there is one. Phase 2 found that any accepted
-  // key currently reaches the agent gateway, so "a credential is present" does
-  // not answer the question a developer will have the day `dev:api`
-  // enforcement narrows that set.
+  // WHICH key, not just whether there is one. "A credential is present" does
+  // not answer the question a developer will have when a key's scopes
+  // decide what it may reach.
   //
   // A LOCAL fingerprint, never the key: the first 8 hex of its SHA-256.
   //
   // This used to claim it was "enough to match one against the Portal's
-  // list". It is not, and the claim cost someone real time: Phase 7 ran a
-  // production join on `3774e83f`, got zero rows, and the owner was asked
-  // whether their key existed. It did. A FALSE ABSENCE BY CONSTRUCTION —
+  // list". It is not, and the claim cost someone real time: a server-side
+  // lookup by this fingerprint returned zero rows, and the key's holder was
+  // asked whether their key existed. It did. A FALSE ABSENCE BY CONSTRUCTION —
   // the lookup could not have matched whatever the table held.
   //
-  // THE MECHANISM, found by Phase 1: this is `sha256(key)` while the
-  // database stores `sha256(API_KEY_PEPPER + key)` (`app.py:4939`). Two
+  // THE MECHANISM: this is `sha256(key)` while the server stores a
+  // peppered hash of the key. Two
   // different functions of the same input. It is not a near miss that
   // better prefixes would fix.
   //
   // THE REJECTED FIX, recorded so nobody applies it: do NOT pepper this to
-  // make it match `api_keys.key_hash`. That would make the client's output
+  // make it match the server's stored key hash. That would make the client's output
   // depend on a server secret, and a support workflow built on it would be
   // hard to reverse. The label is the fix.
   //
@@ -359,8 +358,8 @@ export function credentialCheck(
   if (!credential?.accessToken) {
     // "in this CLI", not "unavailable" flatly. This client passes the
     // browser credential to memory and never the API key; whether the
-    // PLATFORM would accept a key is a different question, and Phase 2
-    // measured that a key is minted with all four memory scopes.
+    // PLATFORM would accept a key is a different question: a key is
+    // minted with all four memory scopes.
     missing.push('no browser token, so this CLI cannot reach project memory');
   }
   if (missing.length > 0) parts.push(...missing);
@@ -403,7 +402,7 @@ export function fingerprint(secret: string): string {
  * Opt-in via `--scopes`, and the reason changed on 2026-11-21. It used to be
  * that the only endpoint answering this was absent from the published
  * contract, so calling it was a strict-mode exposure taken deliberately.
- * `cdfcbf5` published it, and that exposure is gone.
+ * The contract now publishes it, and that exposure is gone.
  *
  * What remains is smaller and still real: it is an extra round trip on a
  * diagnostic people run when something is already wrong, against an estate
@@ -411,9 +410,8 @@ export function fingerprint(secret: string): string {
  * but as a cost, not as a risk, and saying so matters because the old reason
  * would otherwise justify the flag forever after it stopped being true.
  *
- * Worth having before `dev:api` enforcement rather than after: Phase 2 found
- * that any accepted key currently reaches the agent gateway, so the day that
- * narrows, "which key am I on and what does it carry" becomes the question.
+ * Worth having wherever scopes decide what a key may reach: "which key am
+ * I on and what does it carry" is then the question.
  */
 /**
  * The five collection outcomes that mean the question was NOT ANSWERED.
@@ -518,7 +516,7 @@ async function checkConfiguredProject(
  * Is the CONFIGURED workspace id one this credential may actually use?
  *
  * A pre-flight, which is the whole point. `POST /api/dev/agent/turn` read
- * `X-Eventium-Workspace-Id` raw and metered on it; Phase 2's candidate resolves
+ * `X-Eventium-Workspace-Id` raw and metered on it; the server now resolves
  * it through workspace membership instead and returns a terminal
  * **403 WORKSPACE_SCOPE_NOT_FOUND** when there is none. Both clients source that
  * id from a file or an environment variable and NEITHER can check membership
@@ -658,13 +656,9 @@ async function checkKeyScopes(context: Context, apiKey: string | null): Promise<
       name: 'key scopes',
       status: 'warn',
       detail: 'this key declares no scopes',
-      // Phase 2 measured this: the scope gate's branch is `if scopes:`, so a
-      // key with none skips it entirely. Permissive today, and the first
-      // thing to break when that changes.
       note:
-        'A key with no scopes is not subject to the scope gate at all today. That is ' +
-        'permissive rather than safe: reissue it with explicit scopes so it behaves the ' +
-        'same way after enforcement as before.',
+        'Reissue this key with explicit scopes, so that what it may do is stated on the ' +
+        'key itself and does not depend on a default.',
     };
   }
 
@@ -726,9 +720,9 @@ interface HealthBody {
  * means the service is repeating the pin it was handed — a claim about
  * configuration rather than about code. `build` claims to be derived from the
  * running build, and on this platform that claim has been measured FALSE:
- * on 2026-11-20 at 20:36Z `api.eventium.ai` reported `c1c4b76` with
- * `commit_sha_source: "build"` four minutes after `dee311d3` went live and
- * while the new container was serving it. Two sessions' deploy-wait scripts
+ * on 2026-11-20 at 20:36Z `api.eventium.ai` reported the previous commit with
+ * `commit_sha_source: "build"` four minutes after a newer one went live and
+ * while the new container was serving it. Deploy-wait scripts
  * read that as a failed deployment.
  *
  * So neither value is evidence, and the label says so rather than ranking them.
@@ -761,7 +755,7 @@ export function describeHealth(raw: string): CheckResult {
   const source = typeof body.commit_sha_source === 'string' ? body.commit_sha_source : '';
 
   // The service's own disclaimer outranks any label this client could pick.
-  // Before `cdfcbf5` there was no way to ask, so `doctor` carried its own
+  // Before the payload carried it there was no way to ask, so `doctor` carried its own
   // hedge; now the payload says it outright and repeating a guess over an
   // answer would be reading past it.
   const unverifiable = body.identity_verifiable === false;
@@ -985,7 +979,7 @@ async function checkAgentGateway(
   // the gateway -- while every turn was refused before starting, 12 attempts
   // over four minutes, by an unreachable usage authority behind
   // `/api/dev/agent/turn`. A reachable model list is not a runnable agent,
-  // and an owner reading `OK agent gateway` went on to watch `exec` fail.
+  // and a user reading `OK agent gateway` went on to watch `exec` fail.
   //
   // The honest fix is to name what was measured rather than to probe a turn:
   // a turn costs a real model call and a real quota reservation, which a
@@ -1056,11 +1050,11 @@ function absolutize(path: string, apiBase?: string): string {
   // bare `/docs/...` that resolves against nothing the reader can see.
   //
   // THE JOIN IS FAITHFUL TO THE CONFIGURED HOST, AND THAT IS DELIBERATE.
-  // Phase 7 measured the same path on the cert stack: api-next.eventium.ai
-  // answers 404 (both tries), and developer-next does not connect at all.
-  // So a CLI pointed at api-next prints a remedy that 404s.
+  // The same path was measured on a pre-production stack: its API host
+  // answers 404 (both tries), and its developer host does not connect at all.
+  // So a CLI pointed at that API host prints a remedy that 404s.
   //
-  // Do NOT "fix" that by mapping api-next to a developer host, or by
+  // Do NOT "fix" that by mapping such a host to a developer host, or by
   // hardcoding developer.eventium.ai here. The server sent a path relative
   // to itself; reporting it against the host that sent it is the honest
   // thing, and a 404 is then a property of that deployment rather than a
@@ -1077,14 +1071,13 @@ function absolutize(path: string, apiBase?: string): string {
 /**
  * The remedy the server named, when it names one.
  *
- * Phase 2's richer refusal carries `detail`, `activation_guide`,
+ * The server's richer refusal carries `detail`, `activation_guide`,
  * `developer_portal` and `activation_requires_session`. This CONSUMES those
  * fields when present and says nothing when they are absent, which is the
  * pre-deploy shape and also any future shape that drops one.
  *
- * It does NOT assert on the field set anywhere. Phase 7 makes the same choice
- * for the same reason: pinning a body is how a later DX improvement reads as
- * a regression.
+ * It does NOT assert on the field set anywhere: pinning a body is how a
+ * later DX improvement reads as a regression.
  */
 function serverRemedy(body: string, apiBase?: string): string | null {
   let parsed: Record<string, unknown>;
@@ -1122,8 +1115,8 @@ export function noteForGatewayRefusal(
   // The server's own classification, when it offers one.
   //
   // Read from the RAW BODY rather than the mapped error: the body is what
-  // changes when Phase 2's richer refusal deploys, and a mapping cannot be
-  // relied on to carry a field it has never seen. Absent today, which is
+  // changes when the server's richer refusal is deployed, and a mapping cannot be
+  // relied on to carry a field it has never seen. It may be absent, which is
   // why every branch below has a fallback.
   let reason = '';
   try {
@@ -1175,12 +1168,12 @@ export function noteForGatewayRefusal(
   // "Atlas access required" on THIS path is not about your Atlas plan.
   //
   // THIS FUNCTION IS THE GATEWAY LANE, and that is what makes the advice
-  // below safe to state so firmly. The owner-approved R1 candidate
-  // (`b674e6f`, tag `r1-acceptance-20261126`) exempts exactly two routes:
+  // below safe to state so firmly. The server exempts exactly two routes
+  // from the Atlas entitlement check, by path prefix:
   //
-  //     DEVELOPER_PLATFORM_PATH_PREFIXES = ("/api/dev/agent/",)
+  //     /api/dev/agent/
   //
-  // pinned by Phase 2's `test_developer_lane_breadth.py` to
+  // pinned by a server-side test to
   // `{/api/dev/agent/models, /api/dev/agent/turn}` — the two this client
   // calls (`transport/gateway.ts:39-40`). So on this lane a 403 means the
   // exemption is not live on the RUNNING build: not yet deployed, or
@@ -1193,8 +1186,8 @@ export function noteForGatewayRefusal(
   // for `/v1/` and sends a developer to wait for a release that will never
   // fix them.
   //
-  // `_is_sandbox_api_key` returns early, so a SANDBOX key bypasses the gate
-  // while a real one does not. That is why sandbox-based testing never saw
+  // The server's check returns early for a sandbox key, so a SANDBOX key is
+  // not subject to the gate while a real one is. That is why sandbox-based testing never saw
   // it, and it is worth telling a developer who is about to conclude their
   // own key is broken.
   if (status === 403 && /atlas access required/i.test(error.message)) {
@@ -1202,7 +1195,7 @@ export function noteForGatewayRefusal(
     return {
       note:
         'This is a DEPLOYMENT state, not your entitlement. The Developer Agent Gateway is exempt ' +
-        'from the Atlas entitlement check by owner direction, and a 403 here means that exemption ' +
+        'from the Atlas entitlement check by design, and a 403 here means that exemption ' +
         'is not live on the build currently running — so every real API key is refused while a ' +
         'sandbox key is not. Nothing you can change locally affects it. Atlas MEMORY routes and ' +
         'the /v1/ session API genuinely do need an account entitlement, which is a separate ' +
@@ -1317,11 +1310,25 @@ async function checkMcp(
           // defect, which looks like corroboration and is not.
           kind: headerKind(other.kind),
         });
-        await retry.listTools();
-        secondOpinion =
-          ` The ${describeKind(other.kind)} IS accepted by this host, so the ` +
-          `${describeKind(mcpToken.kind)} is the problem rather than the account — ` +
-          'an entitlement is not what is missing.';
+        const tools = await retry.listTools();
+        // The primary lane was refused but the OTHER lane WORKS, so MCP is
+        // authorized for this account — and `eventium mcp`/`eventium memory`
+        // fall back to exactly this lane (measured 2026-12-11), so the honest
+        // verdict is OK rather than a FAIL that contradicts commands the
+        // developer can run successfully right now.
+        return {
+          name: 'mcp',
+          status: 'ok',
+          detail:
+            `authorized at ${mcpUrl} via the ${describeKind(other.kind)} · ` +
+            `${tools.length} tool${tools.length === 1 ? '' : 's'}`,
+          elapsedMs: Date.now() - started,
+          note:
+            `The ${describeKind(mcpToken.kind)} was refused` +
+            `${status === undefined ? '' : ` (HTTP ${status})`}, but the ` +
+            `${describeKind(other.kind)} is accepted — the lane the CLI falls back to. ` +
+            'A stale memory token is not a broken account.',
+        };
       } catch (retryError) {
         const retryStatus = (retryError as { status?: number }).status;
         secondOpinion =
@@ -1459,8 +1466,8 @@ interface ProbeResult {
  * say (`/api/projects`, `/api/workspaces`, which return an `owner_user_id`)
  * are behind the very gate doing the refusing. Circular by construction.
  *
- * `GET /api/me/capabilities` is in the published contract, its handler is
- * `@require_user`, and `_resolve_request_user` accepts `X-Api-Key` -- so a
+ * `GET /api/me/capabilities` is in the published contract, it requires an
+ * authenticated user, and the server's identity check accepts `X-Api-Key` -- so a
  * key can ask. The document's `subject.id` is the authenticated user id.
  *
  * ## Only two fields are read, deliberately

@@ -167,9 +167,9 @@ describe('recallProjectContext: the three states, and which reason', () => {
   });
 
   it('🔴 the scope is a PRECONDITION and is NOT sent — pins the real behaviour', async () => {
-    // WRITTEN AFTER OVERCLAIMING THIS. I reported to another session that
-    // recall "keys on workspaceId/projectId", and it was recorded in a
-    // release register as the property making recall a governed lookup. It
+    // WRITTEN AFTER OVERCLAIMING THIS. Recall was once described as
+    // "keys on workspaceId/projectId", and that was recorded in release
+    // notes as the property making recall a governed lookup. It
     // is not: the scope decides WHETHER recall runs and is never transmitted.
     // The server scopes by credential alone.
     //
@@ -223,6 +223,125 @@ describe('parseRecalledFacts tolerates the server rewording', () => {
   it('returns nothing for nothing, rather than one empty fact', () => {
     expect(parseRecalledFacts('')).toEqual([]);
     expect(parseRecalledFacts('\n \n')).toEqual([]);
+  });
+});
+
+describe('parseRecalledFacts reads the JSON the server actually sends', () => {
+  // memory_recall answers with a JSON document, pretty-printed, inside the
+  // tool's text content. The row fields below are the ones production served
+  // on 2026-12-15 (recall rows: agent, bank, bin, content, payload, score,
+  // sentence, user). The parser must take `content` and nothing else.
+  const served = JSON.stringify(
+    {
+      ok: true,
+      query: 'how do we deploy',
+      memories: [
+        {
+          agent: 'a-1',
+          bank: 'project_x_7',
+          bin: 12,
+          content: 'We deploy from main only.',
+          payload: '{}',
+          score: 0.81,
+          sentence: 3,
+          user: 'u-1',
+        },
+        {
+          agent: 'a-1',
+          bank: 'project_x_7',
+          bin: 13,
+          content: '  Releases are tagged before they ship.  ',
+          payload: '{}',
+          score: 0.64,
+          sentence: 4,
+          user: 'u-1',
+        },
+      ],
+      answer_absent: false,
+      top_score: 0.81,
+    },
+    null,
+    2,
+  );
+
+  it('🔴 takes the content of each memory, not the lines of the document', () => {
+    expect(parseRecalledFacts(served)).toEqual([
+      'We deploy from main only.',
+      'Releases are tagged before they ship.',
+    ]);
+  });
+
+  it('🔴 the old line split would have produced JSON syntax as facts — the control', () => {
+    // What this function did before: every line of the document, engine
+    // fields included. Kept as an assertion so the test proves the fixture
+    // really is the multi-line shape that triggered the bug.
+    const lines = served.split('\n').map((line) => line.trim()).filter((line) => line !== '');
+    expect(lines.length).toBeGreaterThan(20);
+    expect(lines).toContain('"ok": true,');
+    expect(lines.some((line) => line.startsWith('"bank":'))).toBe(true);
+    const facts = parseRecalledFacts(served);
+    expect(facts.some((fact) => fact.includes('"ok"') || fact.includes('bank') || fact === '{')).toBe(false);
+  });
+
+  it('🔴 a recall that found NOTHING has no facts — it is not grounded on braces', () => {
+    const nothing = JSON.stringify({ ok: true, query: 'x', memories: [], answer_absent: true }, null, 2);
+    expect(parseRecalledFacts(nothing)).toEqual([]);
+  });
+
+  it('reads the closed row shape too: content, payload, rule, score, ids', () => {
+    const closed = JSON.stringify({
+      ok: true,
+      query: 'x',
+      memories: [
+        { content: 'Fact A', payload: '{}', rule: 'r', score: 0.5, memory_id: 'opaque', memory_ref: 'ref' },
+        { content: 'Fact B', stored_at: '2026-12-15T04:35:25Z' },
+      ],
+    });
+    expect(parseRecalledFacts(closed)).toEqual(['Fact A', 'Fact B']);
+  });
+
+  it('ignores an entry with no usable content, and an unknown field is never a fact', () => {
+    const odd = JSON.stringify({
+      memories: [{ content: '' }, { content: 7 }, null, 'text', { payload: 'p' }, { content: 'kept', surprise: 'x' }],
+      something_new: ['not', 'a', 'fact'],
+    });
+    expect(parseRecalledFacts(odd)).toEqual(['kept']);
+  });
+
+  it('JSON with no memories array carries no facts — it is never line-split', () => {
+    expect(parseRecalledFacts(JSON.stringify({ ok: false, error: 'x' }, null, 2))).toEqual([]);
+  });
+
+  it('prose that merely starts with a brace still falls back to the line split', () => {
+    expect(parseRecalledFacts('{not json\n- one')).toEqual(['{not json', 'one']);
+  });
+});
+
+describe('recallProjectContext on the served JSON shape', () => {
+  it('🔴 an empty JSON recall is grounded AND empty, not grounded on four lines of syntax', async () => {
+    const outcome = await recallProjectContext({
+      memoryRequested: true,
+      recallAvailable: true,
+      scope: { workspaceId: 'ws_1' },
+      instruction: 'anything',
+      invoke: async () => ({
+        text: JSON.stringify({ ok: true, query: 'anything', memories: [], answer_absent: true }, null, 2),
+      }),
+    });
+    expect(outcome).toEqual({ state: 'grounded', facts: [], empty: true });
+  });
+
+  it('counts memories, not lines', async () => {
+    const outcome = await recallProjectContext({
+      memoryRequested: true,
+      recallAvailable: true,
+      scope: { workspaceId: 'ws_1' },
+      instruction: 'anything',
+      invoke: async () => ({
+        text: JSON.stringify({ ok: true, memories: [{ content: 'one', bank: 'b', bin: 1 }] }, null, 2),
+      }),
+    });
+    expect(outcome).toEqual({ state: 'grounded', facts: ['one'], empty: false });
   });
 });
 

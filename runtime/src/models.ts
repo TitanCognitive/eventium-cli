@@ -9,8 +9,8 @@
  * The documented contract and the implementation disagreed, and the
  * implementation won silently.
  *
- * The owner found it the way these are always found: the platform has a Gemini
- * provider configured, they sent "hello", and the panel reported
+ * It was found the way these are always found: the platform has a Gemini
+ * provider configured, a user sent "hello", and the panel reported
  * `model: claude-opus-5`. A client that substitutes a model from a different
  * vendor than the one the platform is configured for is not choosing a
  * default, it is overriding one.
@@ -40,7 +40,7 @@ import type { ModelDescriptor, ModelTransport } from './types.js';
  * `unavailable_reason`, and picking one the gateway has already said it cannot
  * serve produces a failure at turn time with no connection to this decision.
  *
- * **Kept after the server promised it was unnecessary.** Phase 2's `5c9b510`
+ * **Kept after the server promised it was unnecessary.** A server-side fix
  * puts the `default` flag only on a runnable model and publishes that as a
  * contract guarantee — "you may select it without checking". The check stays:
  * a client that trusts a server flag unconditionally is one server bug from

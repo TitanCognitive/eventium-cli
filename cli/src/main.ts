@@ -38,6 +38,7 @@ import { runCompact } from './commands/compact.js';
 import { runFeedback } from './commands/feedback.js';
 import { runUndo } from './commands/undo.js';
 import { helpText } from './commands/help.js';
+import { memoryActionWords, resolveMemoryAction } from './commands/memory-actions.js';
 
 /**
  * The published bundle is built with whitespace minification, which is the only
@@ -124,6 +125,20 @@ export async function main(argv: readonly string[]): Promise<number> {
   }
 
   if (wantsHelp && args.command !== '') {
+    // `--help` used to answer identically for a real action and a made-up one:
+    // `memory store --help` printed the same text as `memory remember --help`,
+    // and `store` does not exist. So help could not tell anyone whether an
+    // action was real. An unknown memory action is refused here as it is
+    // without `--help`.
+    const word = args.positionals[0];
+    if (args.command === 'memory' && word !== undefined && resolveMemoryAction(word) === undefined) {
+      context.write(
+        `${context.style.danger(`Unknown action ‘${word}’.`)} ${context.style.dim(
+          `Try ${memoryActionWords().join(', ')}.`,
+        )}\n`,
+      );
+      return 2;
+    }
     context.write(helpText(context.style, args.command));
     return 0;
   }

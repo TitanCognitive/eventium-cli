@@ -2,24 +2,24 @@
  * ONE credential header per request, measured on the wire rather than read
  * off the source.
  *
- * WHY THIS FILE EXISTS. Phase 2 found that `_resolve_request_user` ran its
+ * WHY THIS FILE EXISTS. The server's identity check ran its
  * Bearer branch before `X-Api-Key` and ALWAYS returned, so a request carrying
  * both was refused on the Authorization header and the key was never
- * consulted. They asked whether any of our three clients sends both, and
- * asked for it as a MEASUREMENT from this side rather than an inference from
- * theirs.
+ * consulted. That raised the question whether any of the three clients sends
+ * both, and it needed a MEASUREMENT on the client side rather than an
+ * inference from the server's.
  *
  * A grep cannot answer that question honestly. Headers here are assembled by
  * spread -- `{...authorizationHeaders(key, 'api-key'), ...init.headers}` --
  * so two credential headers can meet in an object where neither literal
- * appears beside the other. Worse, my first grep searched for
+ * appears beside the other. Worse, a first grep searched for
  * `credentialHeaders`, which is not the helper's name (`authorizationHeaders`
- * is), and returned one hit. That silence was my spelling, not the code's.
+ * is), and returned one hit. That silence was the spelling, not the code.
  * So this file records what a recording `fetch` actually RECEIVES.
  *
  * The invariant is not "the right credential is present". It is "exactly one
  * credential is present", which is strictly stronger and is the property
- * Phase 2's fix interacts with: after their change the API key wins
+ * the server-side fix interacts with: after that change the API key wins
  * deterministically when both are sent, including when both are VALID and
  * name different users. A client that sends both would be choosing an
  * identity by accident. This asserts we never put the server in that

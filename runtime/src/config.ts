@@ -3,7 +3,7 @@
  *
  * The CLI and the extension both hold a developer API key and both have to
  * decide where to send it. The failure mode this module exists to prevent is
- * the one Phase 2 found in `shared_site/`: an origin hardcoded to production
+ * the one found in a sibling web frontend: an origin hardcoded to production
  * with a localhost carve-out. That shape is correct on exactly the hosts that
  * exist today, has no symptom, and sends a live credential to production from
  * anywhere else.
@@ -191,8 +191,8 @@ export function sameOrigin(left: string, right: string): boolean {
  * It lives here, in the runtime, because both clients need it and both tell a
  * developer to go there when an operation is session-only. Two copies were
  * written first; the second was given a comment promising a test that the two
- * agreed, which is the weaker fix and one I have already been caught making
- * today. One implementation has no drift to detect.
+ * agreed, which is the weaker fix.
+ * One implementation has no drift to detect.
  *
  * Not a UI concern despite being a destination shown to a user: it is URL
  * arithmetic, and it imports nothing (see `test/no-ui-imports.test.ts`).

@@ -1,7 +1,7 @@
 /**
  * Stream sequence tracking.
  *
- * Adopted from Apex's `eventium.stream.v1`; accepted by Phase 2 for EV-GW-1.
+ * Adopted from Apex's `eventium.stream.v1`; accepted for EV-GW-1.
  * The point is to replace an inference with a proof: the client currently
  * concludes a stream was dropped from the ABSENCE of `turn_end`, and an
  * absence is the weakest thing to reason from — a cut stream and a clean but
@@ -151,7 +151,7 @@ describe('describeGaps', () => {
 /**
  * Durability, from Apex's `eventium.stream.v1`.
  *
- * `telemetry | replayable | audit`. Phase 2 accepted it with the reason that
+ * `telemetry | replayable | audit`. It was accepted with the reason that
  * treating an audit record as replayable is an error that stays invisible
  * until someone replays one.
  */

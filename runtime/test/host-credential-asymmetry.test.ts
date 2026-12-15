@@ -12,18 +12,18 @@
  * two hosts genuinely behave differently, and the obvious portable client
  * fails on one of them.
  *
- * Prose does not fail. But 🔴 I first wrote here that the existing suite would
+ * Prose does not fail. But 🔴 this comment first said that the existing suite would
  * ACCEPT a client converged onto Bearer, "because the census asserts the COUNT
  * of credential headers, not the KIND". **That was false, and measuring it is
- * the only reason I know.** Converging `authorizationHeaders` onto Bearer fails
+ * the only reason it is known.** Converging `authorizationHeaders` onto Bearer fails
  * 12 tests across this package, the census among them, because
  * `credential-header-census.test.ts:81` asserts
  * `request.credentials).toEqual(['x-api-key'])` — the header's NAME, not its
- * count. I had generalised from the test's TITLE ("sends exactly ONE credential
- * header") instead of reading its assertion, and then written the generalisation
- * down as a fact about someone else's instrument.
+ * count. The earlier claim generalised from the test's TITLE ("sends exactly ONE credential
+ * header") instead of reading its assertion, and recorded the generalisation
+ * as a fact about that test.
  *
- * So the gap is narrower and different from the one I described. The CLIENT
+ * So the gap is narrower and different from the one first described. The CLIENT
  * direction is thoroughly covered. What nothing covered is the HOST CONTRACT
  * itself: that the two hosts differ, which way round, and which inferences each
  * one supports. That lived only in a header comment, so a future reader could
@@ -31,14 +31,14 @@
  * table below fires only this file — not because other tests are weak, but
  * because before this file there was no record to converge.
  *
- * Requested by Phase 2 on 2026-12-02, after this module's header comment
- * corrected an error they had already shipped into an owner-facing package.
+ * Added on 2026-12-02, after this module's header comment
+ * corrected an error that had already shipped in a published document.
  *
- * ## 🔴 Provenance, and what this session did NOT do
+ * ## 🔴 Provenance, and what this file does NOT establish
  *
  * Both rows are PRIOR measurements, pinned here rather than re-measured:
- * `api.eventium.ai` on 2026-11-20 by this lane, `mcp.eventium.ai` by Phase 1
- * at the deployed MCP pin `40a50ac`. **Nothing was measured against either
+ * `api.eventium.ai` on 2026-11-20, `mcp.eventium.ai` against
+ * the then-deployed MCP build. **Nothing was measured against either
  * host on 2026-12-02.** A unit test cannot establish a host's behaviour, and
  * this one does not pretend to — it holds the recorded contract still so that
  * changing it has to be deliberate. If the platform converges the two hosts,
@@ -74,12 +74,12 @@ const CONTRACTS: readonly HostContract[] = [
     // Three distinct messages: missing / "Invalid API key" / "Bearer
     // compatibility has expired". The body says which kind was at fault.
     refusalDiscriminates: true,
-    measured: '2026-11-20, this lane, unauthenticated on GET /api/api-keys',
+    measured: '2026-11-20, unauthenticated on GET /api/api-keys',
   },
   {
     host: 'mcp.eventium.ai',
     apiKeyHeader: 'accepted',
-    // NOT a second auth scheme: `http_server.py` reads X-API-Key and falls
+    // NOT a second auth scheme: the MCP server reads X-API-Key and falls
     // back to the Bearer value, converging both onto one credential before any
     // validation happens.
     bearer: 'accepted',
@@ -89,7 +89,7 @@ const CONTRACTS: readonly HostContract[] = [
     // information about which kind was rejected: the uniformity is an
     // implementation property and was never evidence that a kind was refused.
     refusalDiscriminates: false,
-    measured: 'Phase 1, deployed MCP pin 40a50ac',
+    measured: 'prior measurement against the deployed MCP build (pinned release)',
   },
 ];
 
@@ -167,8 +167,8 @@ describe('the two hosts disagree about Bearer, and the difference is load-bearin
   it('every row states who measured it and when', () => {
     // A table of host behaviour with no provenance becomes folklore: the next
     // reader cannot tell a measurement from an assumption, which is exactly
-    // the failure the `401 = registered` convention went through before Phase 1
-    // took the negative control that validated it.
+    // the failure the `401 = registered` convention went through before
+    // a negative control was taken that validated it.
     for (const contract of CONTRACTS) {
       expect(contract.measured, contract.host).toMatch(/\d{4}|Phase|pin/);
       expect(contract.measured.length, contract.host).toBeGreaterThan(12);

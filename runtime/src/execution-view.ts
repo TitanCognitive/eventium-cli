@@ -3,7 +3,7 @@
  *
  * ## Why this is a VIEW and not a state machine
  *
- * The owner's constraint is explicit: reuse the existing session architecture,
+ * The design constraint is explicit: reuse the existing session architecture,
  * and do **not** introduce a separate client-side execution lifecycle or
  * duplicate the server-side persistence mechanism.
  *
@@ -23,7 +23,7 @@
  * replaying from a cursor sees a completed execution and is *correct about the
  * bytes* while wrong about the world.
  *
- * ## The six statuses are the owner's, and cancellation is not one of them
+ * ## The six statuses are a requirement, and cancellation is not one of them
  *
  * `running · disconnected · awaiting-approval · reconnecting · completed ·
  * failed`.
@@ -36,9 +36,9 @@
  *
  * ## The reconnect contract this is shaped around
  *
- * Measured and relayed by Phase 2 from Phase 5: **reconnect is a POST of the
+ * Measured: **reconnect is a POST of the
  * same `client_request_id`**, with `Last-Event-ID` for position.
- * `store.register_request` returns `False` for an existing id, so the second
+ * The server's request registration returns false for an existing id, so the second
  * POST tails the running execution instead of re-dispatching it. The
  * duplicate-execution guard is server-side and keyed on that id.
  *
@@ -57,7 +57,7 @@
  * for the schema.
  */
 
-/** The owner's six, verbatim. */
+/** The six required statuses, verbatim. */
 export type ExecutionStatus =
   | 'running'
   | 'disconnected'
@@ -68,8 +68,8 @@ export type ExecutionStatus =
 
 /**
  * Why an execution stopped, when it has. `interrupted` means the transport went
- * away and the server may still be working — which is the case the owner's
- * mandate exists for.
+ * away and the server may still be working — which is the case execution
+ * survival exists for.
  */
 export type ExecutionEnding = 'completed' | 'cancelled' | 'interrupted' | 'failed';
 
@@ -78,7 +78,7 @@ export type ExecutionEnding = 'completed' | 'cancelled' | 'interrupted' | 'faile
  *
  * Deliberately NOT a copy of execution state. Storing a status would create a
  * second source of truth that can disagree with the server, which is the
- * duplication the owner prohibited.
+ * duplication the design prohibits.
  */
 export interface ReattachHandle {
   readonly sessionId: string;
@@ -95,9 +95,9 @@ export interface ReattachHandle {
    * the "duplicate execution" requirement 4 prohibits. Hence required.
    *
    * **This comment used to call the POST "the supported reconnect", and that
-   * is no longer the one to reach for.** Measured 2026-11-29 at
-   * `f3c9cab:eventium_apex/api/v1.py`, `exact_request_events` reads the same
-   * execution's durable history over a **GET**, and its own docstring states
+   * is no longer the one to reach for.** Measured 2026-11-29: the Apex
+   * service's request-events handler reads the same
+   * execution's durable history over a **GET**, and its own documentation states
    * the property: *"without redispatching it"*. A GET cannot have
    * create-if-absent semantics, so it cannot dispatch even when the id is
    * wrong -- where the POST dispatches precisely then. Prefer the GET to
@@ -147,10 +147,10 @@ export interface ExecutionSnapshot {
 /**
  * The stable identity of a run, with its POSITION deliberately excluded.
  *
- * Phase 7's acceptance criterion RX-E-08 requires evidence that a run observed
+ * The acceptance criterion requires evidence that a run observed
  * after a client drop is **the same run** -- because a client that
- * transparently restarts will look exactly like survival from the user's side
- * (their refusal E-R3). So the identity has to be captured BEFORE the drop and
+ * transparently restarts will look exactly like survival from the user's
+ * side. So the identity has to be captured BEFORE the drop and
  * compared afterwards.
  *
  * **A whole {@link ReattachHandle} is the wrong artifact for that comparison.**

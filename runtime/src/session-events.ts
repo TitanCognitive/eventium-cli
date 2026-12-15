@@ -3,17 +3,15 @@
  *
  * ## Requirement 4, and why it is reachable
  *
- * The owner's requirement is "durable event replay and deduplication **without
+ * The requirement is "durable event replay and deduplication **without
  * starting duplicate execution**". Measured in the deployed proxy table and
- * read from the handler (`eventium_apex/api/v1.py:2891`):
+ * read from the Apex service's session-events handler:
  *
- * ```py
- * @router.get("/sessions/{session_id}/events")
- * async def session_events(session_id, request, principal):
- *     session = _bound_session(registry(request), principal, session_id)
- *     cursor = request.headers.get("Last-Event-ID", "").strip()
- *     events = registry(request).get_session_events(session_id)
- *     return StreamingResponse((_sse(e) for e in _after_cursor(events, cursor)), ...)
+ * ```
+ * GET /sessions/{session_id}/events
+ *   binds the session to the caller,
+ *   reads the cursor from the `Last-Event-ID` header,
+ *   and streams the session's stored events after that cursor.
  * ```
  *
  * **The "without starting duplicate execution" half is satisfied by the METHOD,
@@ -24,7 +22,7 @@
  *
  * ## THE CURSOR FAILS OPEN, which is the hazard this module exists for
  *
- * `_after_cursor` returns the **entire history** when the cursor is unknown,
+ * The cursor filter returns the **entire history** when the cursor is unknown,
  * with no signal that it did so. So a client whose cursor the server did not
  * recognise receives every event from the beginning and — unless it checks —
  * treats them as new. For a developer reattaching to a long session that is a

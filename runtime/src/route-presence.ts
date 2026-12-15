@@ -7,11 +7,11 @@
  * `status === 404 || status === 405`, which is correct for `/api/...` and
  * **wrong in the expensive direction** for `/v1/...`.
  *
- * `/api/...` — absence is **405**, not 404. `app.py` carries a CORS catch-all,
- * `@app.route("/api/<path:subpath>", methods=["OPTIONS"])`, so every path under
+ * `/api/...` — absence is **405**, not 404. The server carries a CORS catch-all
+ * that registers every path under `/api` for OPTIONS, so every path under
  * `/api` matches a *rule*; a GET to an unregistered path then fails **method**
- * matching rather than **path** matching and Flask answers 405. Measured
- * against production 2026-11-20, restated by Phase 2 on 2026-12-02:
+ * matching rather than **path** matching and the server answers 405. Measured
+ * against production 2026-11-20, and again on 2026-12-02:
  *
  *     OPTIONS /api/zz-nonexistent  -> 204
  *     GET     /api/zz-nonexistent  -> 405
@@ -19,7 +19,7 @@
  *
  * `/v1/...` — no catch-all applies, so the ordinary meanings hold and **405
  * means the route EXISTS and refused the method**. Measured 2026-11-28 on both
- * `api` and `api-next`, 3/3 stable:
+ * production and a pre-production host, 3/3 stable:
  *
  *     GET  /v1/projects/<uuid>                   -> 401  registered, GET allowed
  *     POST /v1/projects/<uuid>/sessions          -> 405  registered, GET-only
@@ -75,7 +75,7 @@
  * anywhere in these sources — it is the name of the weak PKCE
  * `code_challenge_method`, and a downgrade needs the literal, so the guard
  * refuses the string outright rather than trying to tell a real downgrade from
- * a mention. I used it as this family's name first and the guard caught it in
+ * a mention. It was used as this family's name first and the guard caught it in
  * one run.
  *
  * Note this comment cannot quote the word either: the guard does NOT strip

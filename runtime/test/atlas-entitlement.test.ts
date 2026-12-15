@@ -1,7 +1,7 @@
 /**
  * Three Atlas refusals, two remedies, and only one of them is a retry.
  *
- * Phase 1's `745e367` splits a gate that returned a bare
+ * A server-side change splits a gate that returned a bare
  * `{"error": "Atlas access required"}` for three different situations:
  *
  * ```
@@ -12,8 +12,8 @@
  *
  * Before the split, `except Exception: return False` collapsed all three, and
  * `.single()` raised on **zero rows** as well as on failure — so the likeliest
- * genuine cause shared a code path with a database timeout. The owner hit this
- * on the first authenticated turn anyone has achieved on production, and the
+ * genuine cause shared a code path with a database timeout. A user hit this
+ * on the first authenticated turn achieved on production, and the
  * answer to "is my entitlement missing?" was genuinely undeterminable.
  *
  * ## The part that would have failed silently
@@ -50,10 +50,10 @@ describe('the Atlas entitlement gate', () => {
   it('names the bare refusal as an Atlas one, without inventing which cause', () => {
     // Production today. The client must keep working against the old shape
     // rather than depending on a field that is not there yet — which is also
-    // what the owner actually saw.
+    // what the user actually saw.
     //
     // This used to assert `REQUEST_REFUSED` with NULL advice, and that was
-    // the owner's acceptance finding sitting in a passing test: a 403 with no
+    // the acceptance finding sitting in a passing test: a 403 with no
     // actionable remedy. The CLI's `doctor` had a text-match fallback of its
     // own, but the VS Code extension keys on the CODE, so the extension
     // showed the bare sentence with nothing beside it.
@@ -132,7 +132,7 @@ describe('the Atlas entitlement gate', () => {
   });
 
   it('never claims the lookup failure is about the account', () => {
-    // The advice that would have cost the owner a purchase they may not need.
+    // The advice that would have cost a user a purchase they may not need.
     const advice = authorizationAdvice('ATLAS_ENTITLEMENT_UNVERIFIED')!;
 
     expect(advice).toMatch(/could not check/i);

@@ -3,7 +3,7 @@
  *
  * ## Why this is data and not a markdown table
  *
- * `devtools/docs/erc/ERC-02-PROTOCOL.md` §4 states the message set and its
+ * The ERC-02 protocol specification, §4, states the message set and its
  * invariants in prose. A prose table is a record that must be **found**; this
  * is a record that **fires**. The invariants below are asserted by tests, so
  * a future message that breaks one fails a test run rather than waiting to be
@@ -13,9 +13,9 @@
  * here is adding a second mutating message, and the only reason anybody would
  * add one is that they did not re-read §4.
  *
- * ## 🔴 This is R2 work and it must not reach the R1 surface
+ * ## 🔴 This is later-release work and it must not reach the first release's surface
  *
- * ERC ships in R2/R3. R1's published surface is `src/index.ts`, and **nothing
+ * ERC ships in a later release. The first release's published surface is `src/index.ts`, and **nothing
  * here is exported from it**. The module is deliberately unreferenced by the
  * bundle entry, so tree-shaking leaves it out of `dist/` entirely — and
  * `erc-protocol.test.ts` asserts that, because "it should be tree-shaken" is

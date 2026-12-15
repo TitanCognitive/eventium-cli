@@ -1,14 +1,13 @@
 /**
  * Approval recovery against the DEPLOYED surface.
  *
- * `GET /v1/approvals` is in the deployed route table (`13c02c4`), so this is
+ * `GET /v1/approvals` is in the deployed route table, so this is
  * the one remote-execution requirement with a product path today — no new
  * deploy, no discovery route, no `/v1` execution transport. A session id is all
  * it needs, and a transferable handle carries one.
  *
- * Every shape here comes from the handler at
- * `Eventium_Apex-phase5/eventium_apex/api/v1.py:2785` and `_approval_payload`
- * at `:3719`, read rather than assumed.
+ * Every shape here comes from the service's approvals handler and its
+ * approval-payload builder, read rather than assumed.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -34,7 +33,7 @@ function stub(queue: Response[]) {
   return { impl, calls };
 }
 
-/** Exactly the fields `_approval_payload` builds. */
+/** Exactly the fields the service's approval-payload builder emits. */
 const PENDING = {
   approval_id: APPROVAL,
   request_id: REQUEST,
@@ -194,7 +193,7 @@ describe('awaiting a decision, derived from decided_at rather than the status wo
   });
 
   it('parses NO timestamp, only presence', () => {
-    // `_approval_timestamp` renders the same instant as `Z` on the stream
+    // The service renders the same instant as `Z` on the stream
     // channel and `+00:00` on the HTTP channel, so a client comparing the text
     // would see two different values for one moment. Presence is safe to read;
     // the value is not safe to compare, which is why correlation is by

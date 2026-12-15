@@ -95,6 +95,9 @@ const VALUE_FLAGS = new Set([
   // (project, session, request) tuple and the server checks them against each
   // other, so this is not inferable from the other two.
   'project',
+  // `eventium exec --remote --create-project my-app`: the name for a project created inline with
+  // the session. Without this, `--create-project my-app` parses `my-app` as a positional (the task).
+  'create-project',
   // Session management. Without these, `--rename x --title y` parses
   // `--rename` as a BOOLEAN and `x` as a positional, so the command
   // silently falls through to the listing — which is how it first behaved,

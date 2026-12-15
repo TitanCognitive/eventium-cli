@@ -3,14 +3,14 @@
  *
  * ## Why the id is sufficient, which is stronger than "safer"
  *
- * `_approval_payload` (`eventium_apex/api/v1.py:3514`) is the single builder for
+ * The server has a single approval-payload builder for
  * **all four** channels — the stream event, the list, the read and the
- * decision-ack — with `approval_id` as its first field. Phase 5 measured that.
+ * decision-ack — with `approval_id` as its first field. That was measured.
  * So the id is present and identically named everywhere.
  *
  * That makes the two-encoder asymmetry **unreachable** rather than something to
- * be careful around. It is still real — `_approval_timestamp`
- * (`api/v1.py:3495`) documents that the stream renders UTC as `Z` while the
+ * be careful around. It is still real — the server's approval-timestamp
+ * formatter documents that the stream renders UTC as `Z` while the
  * decision-ack and the HTTP read render it `+00:00`, and the contract's own
  * fallback correlation is exact text equality — but a client that never uses
  * the timestamp cannot be caught by it.
@@ -20,7 +20,7 @@
  * This module first fell back to the raw `created_at` text when no id was
  * present. That is still correlation by timestamp: two approvals created in the
  * same millisecond would have matched, against an **authorization decision**.
- * Phase 2's contract says correlate by `approval_id` ONLY, and the fallback is
+ * The published contract says correlate by `approval_id` ONLY, and the fallback is
  * now known to be unreachable on a well-formed document and harmful on a
  * malformed one. A document without an id is malformed, and "cannot correlate"
  * is the right answer.

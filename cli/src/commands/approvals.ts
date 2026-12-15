@@ -3,8 +3,8 @@
  *
  * ## Why this one works today when reattach does not
  *
- * `GET /v1/approvals` is in the **deployed** route table (`13c02c4`), so this
- * is the owner's requirement 5 — pending approval recovery — with a real
+ * `GET /v1/approvals` is in the **deployed** route table, so this
+ * is pending approval recovery with a real
  * product path and no prerequisites. No discovery route, no `/v1` execution
  * transport, no new deploy.
  *
@@ -17,7 +17,7 @@
  *
  * `POST /approvals/{id}/decision` exists and is deployed, and is deliberately
  * not wired. It is an authorization write behind
- * `_require_approval_decision_authority` with an interactive-authority setting.
+ * the service's approval-authority check, with an interactive-authority setting.
  * Reading what is pending is the *recovery* half of the requirement; deciding
  * is a separate operation with its own authority, and a recovery command is the
  * wrong place to acquire it.

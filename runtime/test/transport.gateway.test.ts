@@ -2,7 +2,7 @@
  * EV-GW-1 client conformance.
  *
  * Driven against a real `node:http` server that replays the wire contract in
- * `devtools/docs/GATEWAY-CONTRACT.md` — the SSE framing, the `tool_use` round
+ * the gateway contract document — the SSE framing, the `tool_use` round
  * trip, and each error class with its retry semantics.
  *
  * What this proves: the client conforms to the contract. What it does NOT
@@ -172,7 +172,7 @@ async function drain(iterable: AsyncIterable<TransportEvent>): Promise<Transport
 
 describe('exactly one credential header', () => {
   /**
-   * Phase 1 raised the failure mode and Phase 7 measured the mechanism:
+   * The failure mode was raised in review and the mechanism then measured:
    * production's Bearer branch PRE-EMPTS, so a request carrying both
    * `X-Api-Key` and `Authorization: Bearer` is refused on the Bearer path
    * however valid the key is. The error then reads "Bearer compatibility has
@@ -465,7 +465,7 @@ describe('error classification and retry', () => {
   });
 
   // The important one: credits exhausted arrives as a 503, which is normally
-  // retryable, but funding the provider is an owner action. Retrying would
+  // retryable, but funding the provider is an account-level action. Retrying would
   // report a provider outage instead of the real blocker.
   it('does not retry PROVIDER_CREDITS_EXHAUSTED even though it is a 503', async () => {
     let attempts = 0;
@@ -933,7 +933,7 @@ describe('durability, end to end', () => {
 /**
  * A 405 on an agent route means the gateway is not deployed here.
  *
- * P0 from the owner: a developer submitted "hello" in the VS Code panel and
+ * Reported as a top-priority defect: a developer submitted "hello" in the VS Code panel and
  * got `HTTP_405: The method is not allowed for the requested URL`. The method
  * was correct and the path was correct.
  *
@@ -1123,7 +1123,7 @@ describe('a flat refusal that states retryable:false is not retried', () => {
     // `retryable: true` only amplifies if something acts on it, and this
     // loop is what acts: it calls the predicate that reads the field.
     //
-    // Measured in production by Phase 1: `_webhooks_unavailable()` answers a
+    // Measured in production: the webhooks-disabled refusal is a
     // 503 whose `error` is a STRING — the flat dialect — carrying
     // `retryable: false` and a detail saying the condition is not transient.
     // 503 is in the inferred-retryable set and `WEBHOOKS_DISABLED` is in

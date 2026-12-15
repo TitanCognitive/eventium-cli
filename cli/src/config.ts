@@ -30,8 +30,8 @@ import { storeDirectory } from './credentials.js';
  *
  * So the separation is enforced by this type rather than by anyone
  * remembering: a credential cannot be written world-readable because a
- * credential cannot be represented. Phase 1 reviewed the asymmetry, went
- * looking for it as a defect, and found the guarantee is the stronger kind --
+ * credential cannot be represented. A security review of the asymmetry went
+ * looking for it as a defect and found the guarantee is the stronger kind --
  * structural rather than conventional.
  *
  * The person at risk is whoever adds the next field. `config.test.ts` asserts

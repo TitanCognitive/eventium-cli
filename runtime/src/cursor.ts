@@ -4,15 +4,15 @@
  *
  * ## Two measured facts that together make this necessary
  *
- * **1. The cursor fails OPEN.** `_after_cursor` (`eventium_apex/api/v1.py:3834`)
+ * **1. The cursor fails OPEN.** The Apex service's cursor filter
  * returns the events after a *known* id — and on an **unknown** id returns
- * **the whole list**, with no signal to the client. Phase 5 measured it and it
+ * **the whole list**, with no signal to the client. This was measured and it
  * is pinned by a test, so it is a deliberate contract rather than a defect.
  * Consequence: a stale, foreign or malformed cursor silently re-delivers the
  * entire history, and **this client is the only de-duplication there is.**
  *
- * **2. The id format exceeds JavaScript's safe integer range.** Phase 2
- * measured the accepted cursor as strictly `0|[1-9][0-9]{0,18}` — up to
+ * **2. The id format exceeds JavaScript's safe integer range.** The
+ * accepted cursor was measured as strictly `0|[1-9][0-9]{0,18}` — up to
  * **nineteen digits**, rejected with a ContractError otherwise.
  * `Number.MAX_SAFE_INTEGER` is 16 digits. Measured:
  *

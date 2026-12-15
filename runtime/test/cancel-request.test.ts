@@ -1,8 +1,8 @@
 /**
  * Explicit cancellation on the DEPLOYED `/v1` surface.
  *
- * Every shape here comes from the handler at
- * `Eventium_Apex-phase5/eventium_apex/api/v1.py:3012`, read rather than
+ * Every shape here comes from the server's cancellation handler,
+ * read rather than
  * assumed. Two of its properties are the whole point of this file:
  *
  * * `status: "completed"` means the execution **had already finished

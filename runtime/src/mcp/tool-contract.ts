@@ -14,12 +14,12 @@
  *
  * ## Provenance — and why this is NOT the generated artifact
  *
- * These entries are verified FIRST-HAND against the deployed broker
- * `atlas_mcp/server.py` (the `@mcp.tool()` signatures: `memory_store`,
+ * These entries are verified FIRST-HAND against the deployed broker's
+ * tool declarations (the signatures of `memory_store`,
  * `memory_recall`, `memory_recent`, `memory_consolidate`). They are deliberately
- * NOT seeded from Phase 2's generated artifact
- * `eventium-mcp-tool-contract.v1.json` (`7057302`), which at the time of writing
- * is (a) on an unmerged branch, (b) carries 27 capability entries against a live
+ * NOT seeded from the generated artifact
+ * `eventium-mcp-tool-contract.v1.json`, which at the time of writing
+ * is (a) not yet merged, (b) carries 27 capability entries against a live
  * `server_tool_count` of 23 — so presence in it does not mean a client may call
  * the tool (four gated-unadvertised, filter unresolved), and (c) lacks the
  * server-side execution-match half (advertised-vs-actual) that alone catches a
@@ -38,7 +38,7 @@
  * catalogue EXAMPLE, that names an argument the contract does not. It does NOT
  * catch a lying contract: if the server advertises `max_results` and ignores it,
  * a faithful client sends what was advertised and nothing here is wrong. That
- * class needs the server-side execution-match tests, which are Phase 2's lane.
+ * class needs the server-side execution-match tests, which live with the server.
  */
 
 /** The argument contract for one tool. */
@@ -62,7 +62,7 @@ export interface ToolArgSpec {
 export type ToolContract = Readonly<Record<string, ToolArgSpec>>;
 
 /**
- * The governed Atlas memory tools, verified first-hand from `atlas_mcp/server.py`.
+ * The governed Atlas memory tools, verified first-hand against the server's tool declarations.
  *
  * - memory_store      : `text` required; `payload`, `index_phrasings` optional.
  * - memory_recall     : `query` required; `max_results` (1..50), `alt_phrasings` optional.
@@ -80,7 +80,7 @@ export type ToolContract = Readonly<Record<string, ToolArgSpec>>;
  *                       generated artifact (eventium-mcp-tool-contract.v1.json): the
  *                       hand-read list above had only FOUR and missed the server's
  *                       fifth memory tool, and MEMORY_RISK in memory/tools.ts dropped
- *                       it from registration entirely. Caught by Phase 7 / Phase 2's
+ *                       it from registration entirely. Caught by a
  *                       two-count correction (tool_count 27 vs callable 23; five
  *                       memory tools, not four).
  */

@@ -11,8 +11,8 @@
  * packed without complaint. The only thing it could not do is the one thing a
  * published package has to do.
  *
- * None of this publishes anything. Publication is owner-authorised and has not
- * been authorised.
+ * None of this publishes anything. Publication is a separate, explicitly
+ * authorised step.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -171,5 +171,22 @@ describe('metadata', () => {
   it('keeps the version in step with what the CLI reports', async () => {
     const { VERSION } = await import('../src/version.js');
     expect(manifest.version).toBe(VERSION);
+  });
+
+  it('carries no committed gitHead', () => {
+    // npm's `gitHead` provenance field is STAMPED at publish time
+    // (prepublishOnly) and CLEARED at postpublish by scripts/githead.mjs, so it
+    // must never live in the committed manifest: it is correct for exactly one
+    // commit and silently wrong for every commit after. This catches a stamp a
+    // failed publish left behind before it can be committed.
+    //
+    // Read FRESH rather than reuse the module-level `manifest`, which is frozen
+    // at load — otherwise a stamp applied mid-run would not be observed and the
+    // guard could not discriminate. And PARSE the value rather than text-search
+    // the file: a sentinel can appear in a comment or string and defeat a search.
+    const pkg = JSON.parse(
+      readFileSync(path.join(packageRoot, 'package.json'), 'utf8'),
+    ) as { gitHead?: string };
+    expect(pkg.gitHead).toBeUndefined();
   });
 });

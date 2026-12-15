@@ -1,18 +1,18 @@
 /**
  * `EventiumGatewayTransport` — the governed inference path.
  *
- * Speaks EV-GW-1 (`devtools/docs/GATEWAY-CONTRACT.md`): the client declares its
+ * Speaks EV-GW-1 (the gateway contract document): the client declares its
  * local tools, the server returns text or `tool_use` requests, the client runs
  * the tools locally and submits `tool_result` blocks on the next turn. All
  * inference stays behind Eventium's quota, entitlement, tenant-isolation and
  * audit boundary; the client never holds a provider key.
  *
- * Retry policy is deliberately narrow. The shared edge proxy in front of this
- * platform is CPU-starved and returns intermittent 502s, so a single failure is
+ * Retry policy is deliberately narrow. A shared edge proxy in front of this
+ * platform can return intermittent 502s, so a single failure is
  * not a verdict and connection errors and 5xx are retried with jittered
  * backoff. But 401/403/422 are not retried into a lockout, and
  * `PROVIDER_CREDITS_EXHAUSTED` — which arrives as a 503 — is permanent, because
- * funding the provider is an owner action and retrying would report a provider
+ * funding the provider is an account-holder action and retrying would report a provider
  * outage instead of the real blocker.
  */
 
@@ -63,8 +63,8 @@ export interface GatewayTransportOptions {
    * Selects the project scope, sent as `X-Eventium-Project-Id`.
    *
    * A SELECTOR, NOT A GRANT. The service resolves authorization from the
-   * caller's own workspace and project memberships on every request
-   * (`unified_chat/capabilities.py:884`), so supplying this cannot reach a
+   * caller's own workspace and project memberships on every request,
+   * so supplying this cannot reach a
    * project the credential does not hold. Sending an id you lack is
    * refused, not honoured.
    */
@@ -116,10 +116,10 @@ export interface RequestTrace {
  * The property was asserted in a comment and nothing checked it, which is why
  * the comment had been true-by-luck rather than true-by-construction.
  *
- * TWO CHECKS, because the shape alone is not the guarantee. My first version
+ * TWO CHECKS, because the shape alone is not the guarantee. The first version
  * was the pattern only, with a comment claiming it "admits no credential this
- * platform issues, since keys are longer than 64 characters". **I had not
- * measured that**, and the test disproved it immediately: the planted
+ * platform issues, since keys are longer than 64 characters". **That had not
+ * been measured**, and the test disproved it immediately: the planted
  * credential is 36 characters of `[A-Za-z0-9_]` and sails through. A key is
  * token-shaped — that is what a key looks like — so a shape filter cannot
  * separate one from a gate reason.
@@ -142,8 +142,8 @@ export interface RequestTrace {
  * not something this client can recognise — and saying so is better than a
  * stronger sentence nothing enforces, which is what was here before.
  *
- * Mirrors `_safe_provider_code` in `unified_chat/resources.py`, which bounds
- * the same kind of value server-side — the idiom is already this platform's.
+ * Mirrors the server, which bounds
+ * the same kind of value on its side — the idiom is already this platform's.
  */
 const TRACE_TOKEN = /^[A-Za-z0-9_.:-]{1,64}$/;
 
@@ -223,8 +223,8 @@ export class EventiumGatewayTransport implements ModelTransport {
     this.sleep = options.sleep ?? defaultSleep;
     this.random = options.random ?? Math.random;
     // Derived, not spelled out. This was `'eventium-agent-runtime/0.1.0'`
-    // -- a hardcoded fallback, the same shape as the three fixed in
-    // 0a8c09f, and missed by that commit's scan because the version is
+    // -- a hardcoded fallback, the same shape as three fixed
+    // earlier, and missed by that fix's scan because the version is
     // EMBEDDED in a longer string rather than being the whole literal.
     this.userAgent = options.userAgent ?? `eventium-agent-runtime/${VERSION}`;
     this.onRequest = options.onRequest;
@@ -264,7 +264,7 @@ export class EventiumGatewayTransport implements ModelTransport {
      *
      * ## What the server does with it, measured in the handler
      *
-     * `backend/dev_agent/routes.py` claims the key BEFORE reserving the
+     * The gateway's turn handler claims the key BEFORE reserving the
      * lease, "so a refused replay cannot consume quota on its way to being
      * refused". Reusing a key for a turn that was charged returns
      * `409 IDEMPOTENCY_KEY_REUSED`; reusing one for a turn that produced
@@ -281,7 +281,7 @@ export class EventiumGatewayTransport implements ModelTransport {
      *
      * ## THE SEMANTICS ARE PER-ROUTE, so do not generalise this habit
      *
-     * Measured by Phase 2 on the same API: `POST /api/files/upload` replays
+     * Measured on the same API: `POST /api/files/upload` replays
      * an Idempotency-Key by returning the ORIGINAL response body and status,
      * while this route refuses with 409. One header, one API, two
      * incompatible meanings -- and the published contract documents the
@@ -373,11 +373,11 @@ export class EventiumGatewayTransport implements ModelTransport {
    * case produced TOTAL SILENCE until the 180s idle timeout. The silence is the
    * dangerous one.
    *
-   * TWO RETRACTIONS, recorded because this comment asserted both. Phase 2
-   * relayed, and later withdrew, that the /v1 session API emits NDJSON and that
+   * TWO RETRACTIONS, recorded because this comment asserted both: that the
+   * /v1 session API emits NDJSON, and that
    * /v1 turns run with `X-Eventium-Disconnect-Policy: continue-background`.
-   * Neither holds: `_governed_replay_ndjson` serves /api/chat/stream, and the
-   * proxy forward list (eventium_v1.py:1305-1312) does not carry that header at
+   * Neither holds: the NDJSON replay serves /api/chat/stream, and the
+   * proxy's forwarded-header list does not carry that header at
    * all, so it cannot reach a /v1 client even if Apex sets it. The endpoint this
    * client actually calls sends `text/event-stream`, corroborated from source
    * and by 12 parsed production turns.
@@ -459,7 +459,7 @@ export class EventiumGatewayTransport implements ModelTransport {
       // withholding on a guess would silently lose a model's output.
       //
       // This used to add "and EV-GW-1 sends no durability today". It does
-      // now: Phase 2 measured the DEPLOYED `routes.py` at `cdfcbf5` and
+      // now: the DEPLOYED server was measured and
       // found the content events labelled `replayable`, with `usage` and
       // `error` labelled `audit`. The decision above is unchanged; its
       // premise had expired, which is how a correct line survives into a
@@ -657,7 +657,7 @@ export class EventiumGatewayTransport implements ModelTransport {
    *
    * Reporting "the method is not allowed" is therefore true and useless: the
    * method is correct, and nothing the developer changes about their request
-   * will help. `doctor` has known this since Phase 7 found it; the transport
+   * will help. `doctor` already knew this; the transport
    * did not, so a turn failed with a message that pointed nowhere.
    *
    * Deliberately limited to the two agent routes. A 405 elsewhere may really

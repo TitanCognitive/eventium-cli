@@ -2,8 +2,8 @@
  * The gateway answers errors in four shapes and documents one.
  *
  * Shapes and detection rules were taken from the Developer Console's
- * `normaliseError()` in `backend/shared_site/console-api.js`, read from that
- * file rather than reimplemented from a description, so the CLI and the
+ * own `normaliseError()` routine, read from its
+ * source rather than reimplemented from a description, so the CLI and the
  * console read the same service the same way.
  *
  * The property these tests are really protecting is `retryableStated`. Only
@@ -309,7 +309,7 @@ describe('the API-key authorization gate', () => {
     // different branches of the gate behind different flags: one route is
     // classified out of the developer surface, the other is a developer route
     // nobody described. They were mapped onto one code here, and the collapse
-    // led me to report the wrong enforcement stage to two other sessions.
+    // led to the wrong enforcement stage being reported.
     expect(refusal('not_in_published_contract').code).toBe('OPERATION_NOT_DESCRIBED');
   });
 
@@ -524,7 +524,7 @@ describe('Apex ErrorCode integration', () => {
 });
 
 /**
- * Three EV-GW-1 codes Phase 2 added, one of which the status misreads.
+ * Three later EV-GW-1 codes, one of which the status misreads.
  *
  * The gateway states `retryable` on every error, so this table is consulted
  * only when something strips the envelope — and then the STATUS is the
@@ -538,8 +538,8 @@ describe('EV-GW-1 sandbox and size codes', () => {
     });
 
   it('does not retry a step that genuinely failed, despite its 502', () => {
-    // The entry the status cannot supply: 502 infers retryable, and Phase 2
-    // was explicit that retrying this in a loop keeps failing.
+    // The entry the status cannot supply: 502 infers retryable, and the
+    // gateway contract is explicit that retrying this in a loop keeps failing.
     expect(unstated('SANDBOX_STEP_FAILED', 502).retryable).toBe(false);
   });
 
@@ -563,7 +563,7 @@ describe('EV-GW-1 sandbox and size codes', () => {
     //
     // The example used to be `SANDBOX_STEP_FAILED` stating `true`. That is now
     // COUNTERFACTUAL -- the gateway states `false` for it, agreeing with the
-    // table -- and Phase 2 was right that a test whose scenario cannot occur
+    // table -- and a test whose scenario cannot occur
     // quietly stops meaning anything. Worse, while it could occur it was the
     // live bug: the server stated `true` unconditionally, so this client's
     // non-retryable entry never took effect and the retry loop the table
@@ -614,7 +614,7 @@ describe('the capability an authorization refusal names', () => {
    * dropped — the same defect as `detail` before it: the one thing a
    * developer needs, arriving and discarded before they see it.
    *
-   * Found via Phase 6, who documented the deployed envelope while answering
+   * Found when the deployed envelope was documented while answering
    * an unrelated question about Exchange. Not an Exchange fix: any endpoint
    * can send it, and `capability_not_in_key_scopes` is the same vocabulary
    * from the authorization gate this client already talks to.
@@ -664,9 +664,9 @@ describe('the capability an authorization refusal names', () => {
   });
 
   it('honours a stated non-retryable 503, which is what Exchange sends', () => {
-    // Phase 6 measured that `error_response` emits `retryable`
+    // Measured: the Exchange error envelope carries `retryable`
     // UNCONDITIONALLY, so for those operations the stated value always wins
-    // and this client's code table is never consulted. Pinned with their
+    // and this client's code table is never consulted. Pinned with the
     // real code rather than added to that table, where it would be inert:
     // an entry agreeing with what already happens cannot fail.
     const error = normaliseGatewayError({
@@ -691,7 +691,7 @@ describe('the flat dialect DOES state retryability, measured in production', () 
    * there is nothing of the server's to override here". Nothing tested that,
    * every later reader took it as settled, and it was false.
    *
-   * Phase 1 measured `_webhooks_unavailable()` at `12c4142` and on API-PROD:
+   * Measured in production, on the webhooks-disabled refusal:
    * a 503 whose `error` is a STRING — so this branch — carrying
    * `retryable: false` and a `detail` saying the condition is not transient.
    * Six published webhook operations route through it and `WEBHOOKS_ENABLED`

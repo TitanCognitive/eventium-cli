@@ -13,7 +13,7 @@
  *
  * `--remote` reads the server's own answer:
  * `GET /v1/projects/{project_id}/sessions`. **This consumes a server-side fix;
- * it does not invent a client-side lifecycle** — the owner's mandate forbids a
+ * it does not invent a client-side lifecycle** — the design forbids a
  * second execution lifecycle in the client, so nothing here caches, re-derives
  * or persists execution state. It prints what the server said.
  *
@@ -27,8 +27,8 @@
  *
  * ## Availability, stated so nobody reads a failure as their own fault
  *
- * The route is registered in a CANDIDATE route table and **absent from the
- * deployed `13c02c4`**, so `--remote` answers `not-served` today. That outcome
+ * The route may be registered in the service's route table and **absent from
+ * the deployed build**, in which case `--remote` answers `not-served`. That outcome
  * is rendered as the deploy gap it is, never as a credential or configuration
  * error.
  */
@@ -144,12 +144,12 @@ async function remoteSessions(context: Context): Promise<number> {
   // `main.ts` folds it into `config.projectId` before the context is built, so
   // reading `config.projectId` here covers both the flag and the config file.
   //
-  // My first version read a `--project` flag of its own. The parser's own guard
+  // The first version read a `--project` flag of its own. The parser's own guard
   // caught it -- `flagString` on an UNREGISTERED flag means `--project abc`
   // parses `abc` as a POSITIONAL and the value silently vanishes. But the
   // deeper problem was the one the registration error exposed: a second
-  // spelling for one concept, which is the same defect Phase 2 withdrew
-  // `last_event_sequence` for. One concept, one spelling.
+  // spelling for one concept, which is the same defect the server's
+  // `last_event_sequence` field was withdrawn for. One concept, one spelling.
   const projectId = context.config.projectId;
   if (projectId === undefined || projectId.trim() === '') {
     write(`${style.danger('No project selected.')}\n`);
@@ -350,7 +350,7 @@ async function deleteSession(
     return 1;
   }
 
-  // NAMED, not just identified. Confirming the deletion of `a3f9c2e1` is
+  // NAMED, not just identified. Confirming the deletion of a bare id prefix is
   // not consent to deleting anything in particular.
   const listed = await store.list(context.workspaceRoot, 500);
   const meta = listed.find((entry) => entry.id === resolved);

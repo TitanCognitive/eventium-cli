@@ -10,7 +10,7 @@
  * is its falsifiable proof, kept at the pure layer so it runs with no client,
  * no filesystem and no network.
  *
- * The arms here are the ones Phase 7 pre-registered for criterion 4
+ * The arms here are the ones pre-registered for criterion 4
  * (merge safety). The headline is deliberately the most dangerous real case:
  * a `.mcp.json` that already carries two unrelated servers, both of which must
  * survive BYTE-IDENTICAL when Eventium is added as a third. Everything else —
@@ -138,7 +138,7 @@ describe('mergeJsonMcpServers — criterion 4, merge safety', () => {
     expect(second.text).toBeUndefined();
   });
 
-  // ARM B (Phase 7) — the serious one. A same-named entry WE wrote is ours to
+  // ARM B — the serious one. A same-named entry WE wrote is ours to
   // refresh; a same-named entry the USER wrote must never be silently lost.
   it('refreshes a MANAGED stale eventium entry (marker present) and spares neighbours', () => {
     const managedStale = {
@@ -184,7 +184,7 @@ describe('mergeJsonMcpServers — criterion 4, merge safety', () => {
     expect(parsed.mcpServers.other).toEqual(FILESYSTEM);
   });
 
-  // V2-7 (Phase 7) — the marker makes the entry collaborative, so a refresh
+  // The marker makes the entry collaborative, so a refresh
   // must keep what the user added to OUR entry, not silently destroy it.
   it('refresh preserves user additions to a managed entry (extra key and extra header)', () => {
     const augmentedStale = {
@@ -207,7 +207,7 @@ describe('mergeJsonMcpServers — criterion 4, merge safety', () => {
     expect(ev.headers['X-Custom']).toBe('keep-me');
   });
 
-  // ARM A (Phase 7) — on Windows a CRLF file is the common case, not exotic.
+  // ARM A — on Windows a CRLF file is the common case, not exotic.
   it('preserves CRLF line endings — a CRLF file does not get every line rewritten', () => {
     const before = `${JSON.stringify({ mcpServers: { a: GITHUB } }, null, 2).replace(/\n/g, '\r\n')}\r\n`;
     const { text } = mergeJsonMcpServers(before, LABEL);
@@ -218,7 +218,7 @@ describe('mergeJsonMcpServers — criterion 4, merge safety', () => {
     expect(JSON.parse(text!).mcpServers.eventium).toEqual(eventiumJsonServerEntry());
   });
 
-  // ARM C (Phase 7) — a leading BOM must survive, not be stripped.
+  // ARM C — a leading BOM must survive, not be stripped.
   it('preserves a leading BOM', () => {
     const before = `﻿${JSON.stringify({ mcpServers: { a: GITHUB } }, null, 2)}\n`;
     const { text } = mergeJsonMcpServers(before, LABEL);

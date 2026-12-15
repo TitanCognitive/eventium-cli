@@ -1,7 +1,7 @@
 /**
  * Endpoint resolution and credential binding.
  *
- * These exist because of a defect Phase 2 found in `shared_site/`: an API
+ * These exist because of a defect found in a web front end: an API
  * origin hardcoded to production with a localhost carve-out. It is correct on
  * exactly the hosts that exist today, which is why it had no symptom, and it
  * sends a live credential to production from anywhere else. A CLI is a worse
@@ -26,17 +26,17 @@ const noEnv: Record<string, string | undefined> = {};
 describe('precedence', () => {
   it('prefers explicit configuration over the environment', () => {
     const resolved = resolveBaseUrl({
-      explicit: 'https://api.staging.eventium.ai',
+      explicit: 'https://api.staging.example',
       env: { [ENV_BASE_URL]: 'https://api.other.example' },
     });
-    expect(resolved.baseUrl).toBe('https://api.staging.eventium.ai');
+    expect(resolved.baseUrl).toBe('https://api.staging.example');
     expect(resolved.source).toBe('explicit');
     expect(resolved.isProduction).toBe(false);
   });
 
   it('falls back to the environment, then to production', () => {
-    expect(resolveBaseUrl({ env: { [ENV_BASE_URL]: 'https://api.staging.eventium.ai' } })).toMatchObject({
-      baseUrl: 'https://api.staging.eventium.ai',
+    expect(resolveBaseUrl({ env: { [ENV_BASE_URL]: 'https://api.staging.example' } })).toMatchObject({
+      baseUrl: 'https://api.staging.example',
       source: 'environment',
     });
 
@@ -144,7 +144,7 @@ describe('credential binding', () => {
   it('files a credential under its origin, so it is not reachable from another', () => {
     const production = credentialKey(resolveBaseUrl({ env: noEnv }).origin);
     const staging = credentialKey(
-      resolveBaseUrl({ explicit: 'https://api.staging.eventium.ai', env: noEnv }).origin,
+      resolveBaseUrl({ explicit: 'https://api.staging.example', env: noEnv }).origin,
     );
     expect(production).not.toBe(staging);
     expect(production).toBe('eventium:https://api.eventium.ai');
@@ -181,10 +181,10 @@ describe('portalKeysUrl', () => {
   });
 
   it('keeps a non-production endpoint non-production', () => {
-    // The whole point: a developer working against a cert stack must not be
+    // The whole point: a developer working against a staging stack must not be
     // sent to the production portal to revoke a credential that is not there.
-    expect(portalKeysUrl('https://api-next.eventium.ai')).toBe(
-      'https://api-next.eventium.ai/docs/keys/',
+    expect(portalKeysUrl('https://api-staging.example')).toBe(
+      'https://api-staging.example/docs/keys/',
     );
     expect(portalKeysUrl('http://127.0.0.1:8080')).toBe('http://127.0.0.1:8080/docs/keys/');
   });

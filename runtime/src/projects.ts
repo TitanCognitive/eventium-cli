@@ -10,10 +10,10 @@
  * FIELD NAMES READ FROM THE SERVER, NOT GUESSED. Every name below is taken
  * from the server's own public projections:
  *
- *   - `PUBLIC_RESOURCE_FIELDS['project']`   `unified_chat/resources.py:282`
- *   - `PUBLIC_REPOSITORY_BINDING_FIELDS`    `unified_chat/resources.py:403`
- *   - the binding is attached as `repository` by `_public_resource`
- *     (`resources.py:2088`), from an internal `_repository` row
+ *   - the public field list for a project resource
+ *   - the public field list for a repository binding
+ *   - the binding is attached as `repository` on the public resource,
+ *     from an internal repository row
  *
  * This is not caution for its own sake. The workspace list, written first,
  * guessed `id` and `name` — and the workspace route sends `workspace_id` and
@@ -21,7 +21,7 @@
  * The tests passed, because the fixtures were written from the same guess as
  * the parser. **Projects genuinely do use `id` and `name`**, so the two
  * collections disagree, and guessing consistently would have been wrong in
- * one direction or the other whichever way I guessed.
+ * one direction or the other whichever way the guess went.
  *
  * A FIELD ABSENT FROM THE ROW IS OMITTED, NOT NULL. The projection is
  * `{key: row.get(key) for key in fields if key in row}` — note `if key in
@@ -56,8 +56,7 @@ export interface RepositoryBinding {
    * The server's own state word, rendered VERBATIM and never mapped into a
    * vocabulary of this client's invention.
    *
-   * The values are set by Postgres functions
-   * (`claim_/complete_/fail_project_repository_provision_v1`), not in the
+   * The values are set by database functions, not in the
    * application source, so this client cannot enumerate them honestly. A
    * local "ok | pending | failed" mapping would be a second vocabulary for
    * one concept, and the two would disagree the first time a state was added.

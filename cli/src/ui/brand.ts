@@ -5,7 +5,7 @@
  * mark — as the VS Code extension now does. The platform keeps the Eventium
  * name; the engineering surface is Apex.
  *
- * The mark is the Apex A from `Eventium_Apex/static/logos/apex-mark.svg`,
+ * The mark is the Apex A from the Apex logo file (`apex-mark.svg`),
  * transcribed rather than redrawn. Its three paths are the source:
  *
  *     m18 43 14-27 14 27     two legs meeting at an apex

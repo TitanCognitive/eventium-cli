@@ -109,14 +109,14 @@ describe('ERC-02 §3 — version negotiation', () => {
   });
 });
 
-describe('🔴 ERC is R2 work and must not reach the R1 published surface', () => {
+describe('🔴 ERC is later-release work and must not reach the published surface of this release', () => {
   it('is not exported from the package entry', () => {
-    // R1's surface is `src/index.ts`. If ERC appears there it becomes part of
+    // This release's surface is `src/index.ts`. If ERC appears there it becomes part of
     // a release candidate's API, which is a scope change nobody approved.
     const index = readFileSync(path.join(process.cwd(), 'src', 'index.ts'), 'utf8');
-    // Any ERC module, not only protocol: the client SDK (erc/client) is R2 too,
+    // Any ERC module, not only protocol: the client SDK (erc/client) is later-release work too,
     // and re-exporting it would be the same unapproved scope change.
-    expect(index, 'ERC must not be re-exported from the R1 entry point').not.toMatch(
+    expect(index, 'ERC must not be re-exported from the entry point of this release').not.toMatch(
       /erc\//,
     );
   });
@@ -133,13 +133,13 @@ describe('🔴 ERC is R2 work and must not reach the R1 published surface', () =
       return;
     }
     const built = readFileSync(bundle, 'utf8');
-    expect(built, 'an ERC message name reached the shipped R1 bundle').not.toContain(
+    expect(built, 'an ERC message name reached the shipped bundle of this release').not.toContain(
       'approval.decide',
     );
     // The client SDK (ERC-02 c) must be tree-shaken out too, not just the
     // message data. `ErcClient` is its unique marker; asserting its absence
     // exercises the build claim for the new file rather than assuming it.
-    expect(built, 'the ERC client SDK reached the shipped R1 bundle').not.toContain('ErcClient');
+    expect(built, 'the ERC client SDK reached the shipped bundle of this release').not.toContain('ErcClient');
     // Positive control: the bundle really is the runtime, so the absence
     // above is an exclusion rather than an empty or wrong file.
     expect(built).toContain('memory_recall');

@@ -19,7 +19,7 @@
  * That is the asymmetric one. `signal.aborted` is tested FIRST, so if a
  * disconnect ever reached this path with an aborted signal it would be
  * reported as a user cancellation -- exit 130, "Cancelled", and a resume hint
- * -- for work the user never stopped. The owner's requirement is precisely that
+ * -- for work the user never stopped. The requirement is precisely that
  * these not be confused, and under execution survival the difference is whether
  * remote work is still running.
  *

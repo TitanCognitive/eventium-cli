@@ -3,10 +3,9 @@
  *
  * ## Why this one is reachable when the rest is not
  *
- * The owner's requirement 5 is "pending approval recovery and stable approval
+ * Requirement 5 is "pending approval recovery and stable approval
  * correlation", and it is the only remote-execution requirement with a product
- * path available **today**. Measured in the DEPLOYED route table
- * (`13c02c4:backend/eventium_v1.py`):
+ * path available **today**. Measured in the DEPLOYED route table:
  *
  * ```
  * ("/v1/approvals", ("GET",))
@@ -21,7 +20,7 @@
  *
  * ## Three things measured from the handler, each of which would have been got wrong
  *
- * Read from `Eventium_Apex-phase5/eventium_apex/api/v1.py:2785` rather than
+ * Read from the Apex service's approvals handler rather than
  * assumed:
  *
  * 1. **`session_id` is REQUIRED as a query parameter** and its absence is a
@@ -40,8 +39,8 @@
  * ## What this deliberately does not do
  *
  * **It does not decide approvals.** `POST /approvals/{id}/decision` is an
- * authorization write behind `_require_approval_decision_authority`, with an
- * `apex_approval_decision_requires_interactive` setting. Reading what is
+ * authorization write behind its own decision-authority check, with a
+ * server setting that can require an interactive decision. Reading what is
  * pending is safe and is the recovery half of the requirement; deciding is a
  * separate operation with its own authority, and a recovery command is the
  * wrong place to acquire it.
@@ -55,7 +54,7 @@ import {
 } from './collections.js';
 import { authorizationHeaders } from './transport/credentials.js';
 
-/** One approval, exactly the fields `_approval_payload` builds. */
+/** One approval, exactly the fields the server's approval payload carries. */
 export interface ApprovalRow {
   readonly approval_id?: string;
   readonly request_id?: string;
@@ -100,7 +99,7 @@ function text(value: unknown): string | undefined {
 /**
  * Project one approval row.
  *
- * No timestamp is PARSED, only tested for presence. `_approval_timestamp`
+ * No timestamp is PARSED, only tested for presence. The server
  * renders the stream channel's UTC as `Z` and the HTTP channel's as `+00:00`
  * for the same instant, so any client comparing the text would see two
  * different values — and correlation is by `approval_id` alone for exactly that

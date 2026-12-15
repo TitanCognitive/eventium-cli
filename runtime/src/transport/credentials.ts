@@ -38,7 +38,7 @@
  * ## Why the test suite did not catch it
  *
  * Because the fixture was written from this client rather than from the
- * server. `contract/ev-gw-1/local_gateway.py` REQUIRED a Bearer header, so
+ * server. The EV-GW-1 local gateway fixture REQUIRED a Bearer header, so
  * 800-odd green tests confirmed the client agreed with a fixture that agreed
  * with the client. The fixture now refuses Bearer the way production does,
  * which makes it an instrument that can fail rather than a mirror.
@@ -58,7 +58,7 @@
  *
  * ## The two hosts disagree, and in the direction that punishes portability
  *
- * Measured by Phase 1 at the deployed MCP pin `40a50ac`:
+ * Measured on the deployed MCP server:
  *
  * | host | X-Api-Key | Bearer | both present |
  * |---|---|---|---|
@@ -70,7 +70,7 @@
  * `credentials.test.ts` asserts exactly ONE credential header per request
  * rather than asserting the right one is present.
  *
- * MCP's acceptance of Bearer is not a second scheme: `http_server.py` reads
+ * MCP's acceptance of Bearer is not a second scheme: the MCP server reads
  * `X-API-Key` and falls back to the Bearer value, converging both on one
  * credential before any validation. Which is also why all three credential
  * kinds get a byte-identical refusal there — the uniformity is an

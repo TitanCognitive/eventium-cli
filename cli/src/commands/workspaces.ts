@@ -24,8 +24,8 @@
  * WHAT IT DELIBERATELY DOES NOT CLAIM. Listing workspaces is not remote
  * execution, and this command says nothing about whether a remote agent task
  * can run. The published developer contract does not describe
- * `/api/workspaces` at all, so an API-key caller reaches it today only because
- * the contract gate is audit-only (`API_KEY_CONTRACT_STRICT`, default false).
+ * `/api/workspaces` at all, so an API-key caller's access to it is not covered
+ * by that contract and may be refused wherever the contract gate applies.
  * An entitlement refusal is reported as the account grant it is rather than
  * as an empty list, because an empty list reads as "you have none" and that is
  * a different, wrong fact.
@@ -44,14 +44,14 @@ import { requireApiKey } from '../context.js';
  *
  * FIELD NAMES READ FROM THE SERVER, NOT GUESSED. The first version of this
  * interface had `id` and `name`, which are not what the route sends — every
- * row would have rendered as "(no id) (unnamed)". My own tests passed,
- * because I wrote the fixtures from the same assumption as the parser: a
+ * row would have rendered as "(no id) (unnamed)". The tests passed,
+ * because the fixtures were written from the same assumption as the parser: a
  * fixture built from an assumption tests the assumption, and both halves
  * agreed with each other while disagreeing with production.
  *
- * Taken from `unified_chat/repository.py::scopes()` (the item dicts at ~545
- * and ~578), which `resources.py:2909` filters to `kind == "workspace"` —
- * so the "personal" scope the same function emits never appears here.
+ * Taken from the server's scope listing, which this route filters to
+ * `kind == "workspace"` —
+ * so the "personal" scope the server also holds never appears here.
  */
 export async function runWorkspaces(context: Context, _args: ParsedArgs): Promise<number> {
   const { style, write } = context;
@@ -137,7 +137,7 @@ export async function runWorkspaces(context: Context, _args: ParsedArgs): Promis
           style.dim(
             '  This is an account grant, not a problem with your credential or this CLI,\n' +
               '  and signing in again will not change it. The entitlement is granted on the\n' +
-              '  account; ask your Eventium owner or check the Developer Portal.\n\n',
+              '  account; ask your account administrator or check the Developer Portal.\n\n',
           ),
       );
       return 1;

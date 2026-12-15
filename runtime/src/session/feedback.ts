@@ -4,13 +4,13 @@
  * ## Why this is not just a UI state
  *
  * The VS Code panel shipped thumbs that set a CSS class and nothing else,
- * and I declined to build the CLI equivalent on the grounds that a control
+ * and the CLI equivalent was first declined on the grounds that a control
  * recorded locally with nothing to read it is "a button wired to nowhere".
  *
  * That reasoning was right about the control and wrong about what to do:
- * **the same objection applied to the thumbs I had already shipped**, so
+ * **the same objection applied to the thumbs already shipped**, so
  * the state was one surface having a dead control and the other having
- * none. The owner caught the inconsistency.
+ * none.
  *
  * The fix is to make the mark real rather than to remove it. Feedback is
  * written to the session's audit trail, which already persists per session

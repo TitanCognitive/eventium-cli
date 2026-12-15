@@ -7,8 +7,8 @@
  * Items 2 and 6 are NOT addressed by this file and cannot be, because the
  * recall scope is a precondition that is never transmitted: the server scopes
  * by credential alone, so nothing a client test does can demonstrate project
- * or tenant separation. That was corrected in `c83d64c` after I had claimed
- * otherwise. A test here asserting isolation would be measuring my own stub.
+ * or tenant separation. An earlier version of this file claimed otherwise and
+ * was corrected. A test here asserting isolation would be measuring its own stub.
  *
  * What IS testable without the live server is **coupling**: whether recall
  * depends on the model, the provider, or on state held in one process.

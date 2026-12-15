@@ -6,9 +6,9 @@
  *
  * ## Key management is becoming session-only
  *
- * Phase 2 has decided that credential management will require a signed-in
- * browser session and will NOT be reachable with the forthcoming `dev:api`
- * scope. The reasoning is one I argued for: a single scope covering both
+ * The platform's design is that credential management requires a signed-in
+ * browser session and is NOT reachable with the `dev:api`
+ * scope. The reasoning: a single scope covering both
  * "run agent turns" and "revoke this account's credentials" lets a stolen CI
  * token revoke the token its owner would use to investigate, and the
  * issuance subset rule does not bound revocation because revocation issues
@@ -17,13 +17,13 @@
  * The CLI holds no browser session — only an API key and an OAuth memory
  * token, both of which are bearer credentials.
  *
- * **I wrote here that `--revoke` would therefore stop working from the CLI
- * "at all, for anyone". That conclusion was wrong, and it was wrong in a
- * specific way worth keeping: I reasoned from the refusal's category rather
- * than from what the refusal is for.** The control exists so a compromised
+ * **An earlier version of this comment said `--revoke` would therefore stop
+ * working from the CLI "at all, for anyone". That conclusion was wrong, and
+ * wrong in a specific way worth keeping: it reasoned from the refusal's category
+ * rather than from what the refusal is for.** The control exists so a compromised
  * credential cannot disable the others on an account. Self-revocation cannot
  * do that — it removes only the caller's own access — so it was never the
- * thing being refused, and Phase 1's 7f75d92 carved it out while leaving
+ * thing being refused, and the server carves it out while leaving
  * enumeration refused outright. A control is not a blanket, and "my operation
  * is in the refused category" is not the same claim as "my operation is what
  * the control protects against".
@@ -36,8 +36,8 @@
  * ## `--revoke` names its own credential; it no longer lists or guesses
  *
  * Clearing the local store stops *this machine* using the credential. It does
- * not stop the credential working, because the OAuth memory token is an
- * `api_keys` row server-side.
+ * not stop the credential working, because the OAuth memory token is a
+ * credential record held server-side.
  *
  * **The design here changed because the server changed, twice, in one day.**
  *
@@ -47,10 +47,10 @@
  * by "most recent", because a wrong revocation logs out a colleague or a CI
  * job with no way to tell what happened.
  *
- * Phase 1's 9e2efed then refused key-authenticated credential management
+ * The server then refused key-authenticated credential management
  * outright, which removed BOTH halves of that: a key may not enumerate, so
- * there was nothing to list, and may not revoke, so nothing to choose. Their
- * 7f75d92 resolved it the right way round rather than by relaxing the refusal:
+ * there was nothing to list, and may not revoke, so nothing to choose. A
+ * later server change resolved it the right way round rather than by relaxing the refusal:
  *
  *  - **Enumeration stays refused, with no self-exception.** Listing is what
  *    makes a destructive choice targeted, and a client holding a credential
@@ -215,8 +215,8 @@ async function revokeOwnCredential(
   // not assumed — the published document has `DELETE /api/api-keys/{key_id}`
   // and no `/revoke` sub-path at all.
   //
-  // So the spelling that reads more natural is the one that breaks the day the
-  // contract gate stops being audit-only, for a reason no test of mine would
+  // So the spelling that reads more natural is the one the contract gate
+  // refuses, for a reason no client-side test would
   // have surfaced: there is nothing wrong with the request, only with its
   // absence from a document.
   const response = await fetch(
@@ -224,7 +224,29 @@ async function revokeOwnCredential(
     { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } },
   );
 
-  if (response.status === 401 || response.status === 403) {
+  if (response.status === 401) {
+    // The production API stopped accepting Bearer credentials on its REST
+    // routes, and the sign-in credential this command holds is Bearer-only. So
+    // the request above is refused before the server looks at which key it
+    // names: revocation from the CLI does not work there today. Measured
+    // against production: any Bearer value on this route answers 401.
+    //
+    // Said in those terms, because the older message ("would not let this
+    // credential revoke itself ... either ... or ...") left the reader to guess
+    // whether trying again could help. It cannot. A dedicated revocation
+    // endpoint is the fix and is not served yet.
+    write(`\n  ${style.warn(glyphs.warn)} The server does not accept revocation from the CLI yet.\n`);
+    write(
+      style.dim(
+        '  This credential is still valid on the server until it expires or is revoked there.\n' +
+          `  Revoke it while signed in at ${portalKeysUrl(context)}\n` +
+          '  It has been kept on this machine, so you can still see which credential that is.\n',
+      ),
+    );
+    return 1;
+  }
+
+  if (response.status === 403) {
     // Either a deployment predating the self-revocation carve-out, or a
     // stored id that is not what the server resolved from this token. Both
     // named, because they need different actions and a raw 403 would read as

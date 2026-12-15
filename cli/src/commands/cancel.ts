@@ -1,9 +1,9 @@
 /**
  * `eventium cancel` — stop a remote execution, explicitly.
  *
- * ## Why this is the explicit half of requirement 6
+ * ## Why this is the explicit half of cancellation
  *
- * The owner's requirement is that **explicit cancellation be distinguished from
+ * The requirement is that **explicit cancellation be distinguished from
  * transport disconnection.** Those are now two different things in two places:
  *
  * * dropping the transport no longer ends the work (Apex Option A), and the
@@ -17,7 +17,7 @@
  * ## It is the ONE write this client makes on /v1
  *
  * Acceptable because it creates nothing — there is no create-if-absent path on
- * a cancel — and because `_bound_request` is lookup-plus-authorize, so a caller
+ * a cancel — and because the service's handler is lookup-plus-authorize, so a caller
  * can only cancel an execution they already hold. Declared as such in the
  * `/v1` method guard, which refuses a POST that does not state it.
  *

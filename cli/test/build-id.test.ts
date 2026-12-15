@@ -2,9 +2,9 @@
  * Two builds of the same CLI release must be distinguishable.
  *
  * `VERSION` is `0.1.0` for every build ever made of this release, so a bug
- * report from an external developer, a server-side log line, or an R1
+ * report from an external developer, a server-side log line, or an
  * acceptance result attributed to it names nothing. The extension already
- * carried a stamp for exactly this reason — Phase 2 called it a real defect
+ * carried a stamp for exactly this reason — its absence is a real defect
  * rather than a cosmetic one — and the CLI is the deliverable someone
  * installs.
  *
@@ -14,8 +14,8 @@
  * Written with the temporal fix already in it rather than acquiring one
  * later: the stamp is produced at BUILD time and git is read at TEST time, so
  * comparing those two directly fails whenever anything touches the tree
- * between them — `npm install` is exactly such a thing, and Phase 7
- * reproduced it on the extension's copy of this test by construction.
+ * between them — `npm install` is exactly such a thing, and it was
+ * reproduced on the extension's copy of this test by construction.
  */
 
 import { execFileSync } from 'node:child_process';

@@ -5,7 +5,7 @@
  * it. This one expresses it as 405, not 404, and `eventium doctor` previously
  * matched only 404 — so against the real production API it would never have
  * reported the gateway as absent, which is the single thing that check exists
- * to do. Found by Phase 7 while probing the same endpoints.
+ * to do. Found while probing the same endpoints.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -31,7 +31,7 @@ describe('isNotRegistered', () => {
     // doctor's remote-recovery check probes two `/v1` routes with it — so a
     // registered route that refused the method was reported as
     // "not served ... retrying will not change that". Measured 2026-11-28 on
-    // api and api-next: `POST /v1/projects/<uuid>/sessions` answers 405 on a
+    // Measured on two hosts: `POST /v1/projects/<uuid>/sessions` answers 405 on a
     // route the proxy table registers GET-only, and a genuinely absent `/v1`
     // path answers 404.
     expect(isNotRegistered(405, '/v1/approvals')).toBe(false);
@@ -80,8 +80,8 @@ describe('portal keys URL', () => {
       portalKeysUrl({ endpoint: { baseUrl } } as unknown as Parameters<typeof portalKeysUrl>[0]);
 
     expect(at('https://api.eventium.ai')).toBe('https://developer.eventium.ai/docs/keys/');
-    expect(at('https://api.staging.eventium.ai')).toBe(
-      'https://developer.staging.eventium.ai/docs/keys/',
+    expect(at('https://api.staging.example')).toBe(
+      'https://developer.staging.example/docs/keys/',
     );
   });
 
@@ -98,8 +98,8 @@ describe('MCP refusals repeat what the server said, rather than guessing', () =>
   // it was wrong in the direction that reads as caution.
   //
   // It listed three possible causes and ended "the server does not say
-  // which, so none of these is ruled out here". The server DOES say. The
-  // owner ran `eventium mcp` on Windows and got:
+  // which, so none of these is ruled out here". The server DOES say. A
+  // user ran `eventium mcp` on Windows and got:
   //
   //   "A valid narrow product assertion or registered developer credential
   //    is required."
@@ -107,15 +107,15 @@ describe('MCP refusals repeat what the server said, rather than guessing', () =>
   // which names both lanes exactly. So the client was asserting silence
   // where the server had spoken, and its three guesses did not contain the
   // real cause -- the key's account is registered on neither lane, and
-  // `unified_chat/developer_sandbox_http.py` says the developer lane needs
+  // the server says the developer lane needs
   // an `mcp_user_roles` row, which is not a scope and not the Atlas
   // entitlement.
   //
   // Refusing to pick among causes was right when the server was silent. It
   // became a way of ignoring the answer once the server gave one.
 
-  // 2026-11-29 \u2014 the lane explanation is now CONDITIONAL, which is what was
-  // promised to Phase 2 as a self-limiting re-raise condition.
+  // 2026-11-29 \u2014 the lane explanation is now CONDITIONAL, which makes
+  // it self-limiting.
   //
   // The tests below used to pass `'anything'` as the server's sentence and
   // require the full two-lane paragraph. That encoded the bug: the paragraph
@@ -170,7 +170,7 @@ describe('MCP refusals repeat what the server said, rather than guessing', () =>
     // The sequencing trap. The entitlement grant is in flight, and someone
     // watching it land would otherwise expect MCP to start working. It will
     // not: `atlas_api_access` and `mcp_user_roles` are a matched pair written
-    // from one grant, and the second is a separate owner decision.
+    // from one grant, and the second is a separate administrative decision.
     const { explainMcpRefusal } = await import('../src/commands/mcp.js');
     const message = explainMcpRefusal(401, 'api-key', { said: LANE_SENTENCE })!;
     expect(message).toMatch(/Atlas entitlement on its own/i);
@@ -298,7 +298,7 @@ describe('MCP refusals repeat what the server said, rather than guessing', () =>
 
 describe('doctor probe tuning', () => {
   it('waits longer than the slowest response measured on this edge', async () => {
-    // Phase 7 measured 6.8s, 12.3s and 15.8s on the MCP health path in one
+    // Measured: 6.8s, 12.3s and 15.8s on the MCP health path in one
     // pass. A cutoff near that spread reports a slow service as no service.
     const source = await import('node:fs').then((fs) =>
       fs.readFileSync(new URL('../src/commands/doctor.ts', import.meta.url), 'utf8'),
@@ -466,8 +466,8 @@ describe('a rejected authorization code', () => {
   it('does not speculate about the server to the developer', async () => {
     const { authorizationAdvice } = await import('../src/advice.js');
     const advice = authorizationAdvice('OAUTH_INVALID_GRANT') ?? '';
-    // Phase 1's per-worker-storage mechanism is their finding to confirm, and
-    // a sentence about gunicorn workers helps nobody who is trying to log in.
+    // The server-side mechanism behind the refusal is not this client's to
+    // assert, and a sentence about server workers helps nobody who is trying to log in.
     for (const leak of ['worker', 'gunicorn', 'process', 'dict']) {
       expect(advice.toLowerCase()).not.toContain(leak);
     }
@@ -489,7 +489,7 @@ describe('describeHealth', () => {
     const { describeHealth } = await import('../src/commands/doctor.js');
     const result = describeHealth(
       JSON.stringify({
-        commit_sha: 'c1c4b7633bded568f682e87563c42f307646cd8b',
+        commit_sha: 'abc123433bded568f682e87563c42f307646cd8b',
         commit_sha_source: 'build',
         service: 'eventium-api',
         status: 'ok',
@@ -499,7 +499,7 @@ describe('describeHealth', () => {
     // Measured stale on production while a newer commit was serving, so the
     // label names the speaker instead of ranking the claim.
     expect(result.detail).toBe(
-      'reachable c1c4b76 (build \u2014 self-reported, not verifiable from here)',
+      'reachable abc1234 (build \u2014 self-reported, not verifiable from here)',
     );
     expect(result.note).toBeUndefined();
   });
@@ -578,9 +578,9 @@ describe('describeHealth', () => {
 /**
  * The browser launcher must not hand the URL to a shell.
  *
- * `eventium login` failed with `unauthorized_client`, and two sessions spent
- * an hour looking for a client-registration problem that did not exist.
- * Phase 1 proved the server accepts the CLI's request shape; the cause was
+ * `eventium login` failed with `unauthorized_client`, which first read as
+ * a client-registration problem that did not exist.
+ * The server accepts the CLI's request shape; the cause was
  * this client handing an OAuth authorize URL to `cmd.exe`, where `&` is a
  * command separator.
  *
@@ -663,7 +663,7 @@ describe('advice for the sandbox and size codes', () => {
     // asserts is that the user is told retrying is pointless; the capitalisation
     // and the break position are not the contract.
     //
-    // It broke when R1X-089 reworded the sentence, and it broke HERE while the
+    // It broke when the sentence was reworded, and it broke HERE while the
     // runtime suite stayed green: the advice table lives in the runtime and
     // cli/src/advice.ts re-exports it, so a shared string carries assertions in
     // BOTH packages and one suite cannot clear a change to it.
@@ -691,7 +691,7 @@ describe('advice for the sandbox and size codes', () => {
 
 describe('the doctor summary counts what did not run', () => {
   /**
-   * Found by Phase 7 driving `doctor` with no credential: the summary read
+   * Found by driving `doctor` with no credential: the summary read
    * `0 failed, 1 need attention` while **4 of 8 checks never executed**. The
    * body was scrupulous -- every skip marked, every skip explained -- which is
    * what makes this shape dangerous: the record is honest and the summary is
@@ -739,7 +739,7 @@ describe('the doctor summary counts what did not run', () => {
   });
 
   it('does not call an empty set an all-clear', async () => {
-    // Phase 7 measured this on the shipped source: `summarise([])` returned
+    // Measured on the shipped source: `summarise([])` returned
     // `clean: true` with "everything was checked". `all()` over an empty
     // sequence, inside the fix for that family, and the cases this file
     // covered were ok/ok, ok/skip, ok/skip/skip and fail -- never [].
@@ -775,16 +775,16 @@ describe('the doctor summary counts what did not run', () => {
 
 describe('the service can say its own identity is not trustworthy', () => {
   /**
-   * Measured on production 2026-11-21, after `cdfcbf5`:
+   * Measured on production 2026-11-21:
    *
    * ```json
-   * {"commit_sha":"c1c4b76...","commit_sha_source":"declared_source_commit",
+   * {"commit_sha":"abc1234...","commit_sha_source":"declared_source_commit",
    *  "identity_verifiable":false,"identity_note":"Set from the environment,
    *  not derived from the running build...","status":"ok"}
    * ```
    *
    * The day before, this endpoint reported `commit_sha_source: "build"` four
-   * minutes after a different commit went live, and two sessions' wait scripts
+   * minutes after a different commit went live, and deploy-wait scripts
    * read that as a failed deploy. `doctor` grew its own hedge in response,
    * because the service offered no way to ask.
    *
@@ -795,7 +795,7 @@ describe('the service can say its own identity is not trustworthy', () => {
     const { describeHealth } = await import('../src/commands/doctor.js');
     const result = describeHealth(
       JSON.stringify({
-        commit_sha: 'c1c4b7633bded568f682e87563c42f307646cd8b',
+        commit_sha: 'abc123433bded568f682e87563c42f307646cd8b',
         commit_sha_source: 'declared_source_commit',
         identity_verifiable: false,
         identity_note: 'Set from the environment, not derived from the running build.',
@@ -803,7 +803,7 @@ describe('the service can say its own identity is not trustworthy', () => {
       }),
     );
 
-    expect(result.detail).toBe('reachable c1c4b76 (the service says this is not verifiable)');
+    expect(result.detail).toBe('reachable abc1234 (the service says this is not verifiable)');
     expect(result.note).toBe('Set from the environment, not derived from the running build.');
     // Reported, not condemned. A service saying its identity cannot be
     // verified is being honest rather than unhealthy, and colouring that as a
@@ -817,11 +817,11 @@ describe('the service can say its own identity is not trustworthy', () => {
     // answer.
     const { describeHealth } = await import('../src/commands/doctor.js');
     const result = describeHealth(
-      JSON.stringify({ commit_sha: 'c1c4b76', commit_sha_source: 'build', status: 'ok' }),
+      JSON.stringify({ commit_sha: 'abc1234', commit_sha_source: 'build', status: 'ok' }),
     );
 
     expect(result.detail).toBe(
-      'reachable c1c4b76 (build \u2014 self-reported, not verifiable from here)',
+      'reachable abc1234 (build \u2014 self-reported, not verifiable from here)',
     );
     expect(result.note).toBeUndefined();
   });
@@ -833,7 +833,7 @@ describe('the service can say its own identity is not trustworthy', () => {
     const { describeHealth } = await import('../src/commands/doctor.js');
     const result = describeHealth(
       JSON.stringify({
-        commit_sha: 'c1c4b76',
+        commit_sha: 'abc1234',
         commit_sha_source: 'build',
         identity_verifiable: true,
         identity_note: 'should not be shown',
@@ -850,7 +850,7 @@ describe('the service can say its own identity is not trustworthy', () => {
     //
     // What changes is that there is no disclaimer to relay.
     expect(result.detail).toBe(
-      'reachable c1c4b76 (build — self-reported, not verifiable from here)',
+      'reachable abc1234 (build — self-reported, not verifiable from here)',
     );
     expect(result.detail).not.toContain('the service says');
     expect(result.note).toBeUndefined();
@@ -879,7 +879,7 @@ describe('the service can say its own identity is not trustworthy', () => {
   it('still warns when the service says it is not ok', async () => {
     const { describeHealth } = await import('../src/commands/doctor.js');
     const result = describeHealth(
-      JSON.stringify({ commit_sha: 'c1c4b76', identity_verifiable: false, status: 'degraded' }),
+      JSON.stringify({ commit_sha: 'abc1234', identity_verifiable: false, status: 'degraded' }),
     );
 
     expect(result.status).toBe('warn');
@@ -894,12 +894,11 @@ describe('the token exchange sends every parameter the server binds on', () => {
    * A conforming client sends both; this one does, and now says so where a
    * change can break it.
    *
-   * The reason this is worth a test rather than a glance: Phase 1 tightened
-   * the token endpoint so that an omitted parameter is a REFUSAL rather than a
-   * skipped check. Before that, omitting `client_id` silently bypassed the
-   * client allow-list, the client-secret check and the client binding at once
-   * -- four gates disabled by sending nothing. Our correctness here was
-   * previously indistinguishable from our luck.
+   * The reason this is worth a test rather than a glance: the token
+   * endpoint treats an omitted parameter as a REFUSAL rather than a
+   * skipped check, so a client that drops either one stops being able to
+   * log in at all. Sending both is a requirement this client must keep
+   * meeting, not an incidental property of the current request shape.
    */
   async function sentBody(): Promise<URLSearchParams> {
     const { exchangeCode } = await import('../src/auth.js');
@@ -940,10 +939,9 @@ describe('the token exchange sends every parameter the server binds on', () => {
 
     expect(body.get('grant_type')).toBe('authorization_code');
     expect(body.get('code')).toBe('the-code');
-    // PKCE is optional on the server today and Phase 1 has recommended making
-    // it mandatory. This client sends S256 regardless, so that change is not
-    // a break here -- asserted, because "we were going to be fine anyway" is
-    // the claim most worth checking before someone else ships the change.
+    // This client always sends S256 and the verifier -- asserted, because
+    // "we were going to be fine anyway" is the claim most worth checking
+    // before a change elsewhere depends on it.
     expect(body.get('code_verifier')).toBe('v'.repeat(43));
   });
 

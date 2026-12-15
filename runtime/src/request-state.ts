@@ -11,30 +11,29 @@
  *
  * **Registered in a CANDIDATE route table, and NOT reachable today.**
  *
- * An earlier version of this note said "it is not in `PROXY_ROUTES`". That
+ * An earlier version of this note said "it is not in the proxy route table". That
  * PREMISE HAS EXPIRED WHILE ITS CONCLUSION HELD, which is the dangerous shape:
- * Phase 2 added the route to the proxy table (`84d0a4f`), so a reader checking
- * `PROXY_ROUTES` now FINDS it and could reasonably conclude this note is
+ * the route has since been added to the proxy table, so a reader checking
+ * that table now FINDS it and could reasonably conclude this note is
  * obsolete and the route usable. It is not.
  *
- * What runs is `13c02c4` / `src-c45dbc465d93`. Measured against
- * `13c02c4:backend/eventium_v1.py` the route is ABSENT -- count 0, with
- * `PROXY_ROUTES` itself present in the same file as the positive control, so
+ * Measured against the deployed build, the route is ABSENT -- count 0, with
+ * the route table itself present in the same file as the positive control, so
  * the zero is a reading and not a broken search.
  *
- * **The anchor is the DEPLOYED SHA, never the route table.** Phase 5 reported
- * this chain "reachable end to end" and withdrew it; Phase 2 said "all three
- * links are reachable" and withdrew it here. Both had stated it correctly as
- * designed-not-available earlier and loosened it in a summary -- a summary
+ * **The anchor is the DEPLOYED build, never the route table.** This chain
+ * has twice been reported "reachable end to end" and the report withdrawn.
+ * It had been stated correctly as designed-not-available earlier and was
+ * loosened in a summary -- a summary
  * drops the qualifier that made the original true. So this stays **designed,
  * not available**: written against a shape read from the handler and from
- * Phase 2's contract fixtures at `84d0a4f`, not against a response anyone has
+ * the contract fixtures, not against a response anyone has
  * received, and nothing here should be cited as working.
  *
  * ## Why a read has to gate the reattach
  *
- * Reconnect is a POST of the same `client_request_id`:
- * `store.register_request` returns `False` for an id it already holds, so the
+ * Reconnect is a POST of the same `client_request_id`: the server's request
+ * registration returns false for an id it already holds, so the
  * POST tails the running execution instead of dispatching a new one.
  *
  * **The dangerous case is the mirror of that.** If the server has never seen
@@ -42,16 +41,16 @@
  * **dispatches a fresh execution**. The call succeeds, a healthy stream opens,
  * and the work runs that nobody asked to run again. Nothing in the response
  * distinguishes "tailing" from "just started", which is precisely the
- * duplicate execution the owner's requirement 4 prohibits.
+ * duplicate execution this client must never cause.
  *
  * ## A false positive on `running`: ADDRESSED server-side, NOT YET DEPLOYED
  *
- * Measured by Phase 5: **Apex performs no startup reconciliation of requests.**
+ * Measured: **Apex performs no startup reconciliation of requests.**
  * The lifespan does not touch them, and the replica guard states why -
- * `APEX_REPLICA_COUNT` must stay at 1 until shared request and outbox leasing
+ * the replica count must stay at 1 until shared request and outbox leasing
  * exist.
  *
- * Consequence for this module, stated against my own output: under execution
+ * Consequence for this module's own output: under execution
  * survival, a detached task killed by a **broker restart** leaves its request
  * non-terminal **forever**. That is `PRESENT` with no `terminal_sequence`,
  * which {@link classifyRequest} reports as `running`.
@@ -63,14 +62,14 @@
  * This module cannot close that gap and must not pretend to. Inferring
  * staleness from a sequence that has not advanced would be reading absence as
  * evidence, which is the error the rest of this file exists to avoid - and the
- * report carries no timestamp to reason from. The fix is server-side and Phase
- * 5 has it: move the existing `interrupt_request()` from the disconnect
+ * report carries no timestamp to reason from. The fix is server-side: move
+ * the existing interrupt handling from the disconnect
  * trigger, where it must stop firing, to a startup sweep over every
  * non-terminal request. It is already idempotent, so re-running it is safe.
  *
  * ### Status as of 2026-11-28: fixed in an unreleased change
  *
- * Phase 5 implemented Option A and the orphan case is addressed -- by a
+ * The server-side change addresses the orphan case -- by a
  * **SHUTDOWN sweep**, not the startup reconciliation described above. That is
  * the better placement and the difference matters: a shutdown sweep cancels
  * each in-flight execution and commits a durable terminal pair **before the
@@ -122,9 +121,9 @@ export const CANCELLED_CODE = 'PI_CANCELLED';
 export interface RequestStateReport {
   /**
    * Compared CASE-INSENSITIVELY, because the two descriptions of this field
-   * disagree. Phase 5's reading of the handler gave `ABSENT|PRESENT|TERMINAL`;
-   * Phase 2's CONTRACT fixture emits `absent|present|terminal`. One of them is
-   * wrong and it is not mine to decide, so both are accepted and the observed
+   * disagree. A reading of the handler gave `ABSENT|PRESENT|TERMINAL`;
+   * the CONTRACT fixture emits `absent|present|terminal`. One of them is
+   * wrong and this client cannot decide which, so both are accepted and the observed
    * spelling is reported back -- absorbing the difference silently is how a
    * contract disagreement survives to first contact.
    */
@@ -134,10 +133,10 @@ export interface RequestStateReport {
    * The cursor. **ONE spelling, resolved 2026-11-28.**
    *
    * This interface also declared `last_event_sequence`, and the reader
-   * PREFERRED it. Phase 2 has since retired that name as their own invention:
+   * PREFERRED it. That name has since been retired from the contract:
    * the model's field is `last_sequence`, the specified discovery route was
    * changed to match rather than found a second spelling, and
-   * `model_config = ConfigDict(extra="forbid")` means the server can **never**
+   * the response model forbids extra fields, which means the server can **never**
    * emit the other name. So the dual read was a branch unreachable by
    * contract that preferred the impossible field over the real one.
    *
@@ -170,7 +169,7 @@ function sequence(value: unknown): value is number {
 }
 
 /**
- * The cursor spelling Phase 2 invented and then retired (2026-11-28).
+ * A cursor spelling that was specified and then retired (2026-11-28).
  *
  * Kept as a named constant rather than deleted, so that a document carrying it
  * is REPORTED instead of silently ignored. `extra="forbid"` on the response
@@ -224,11 +223,11 @@ export function normalisePresence(state: unknown): RequestPresence | undefined {
  *
  * **Only a finite `terminal_sequence` counts. `null` means NOT terminal.**
  *
- * I had this right, changed it to treat `null` as terminal, and have changed it
+ * This was right, was changed to treat `null` as terminal, and has been changed
  * back. The round trip is worth recording because the mistake was not about
  * this field -- it was about WHICH DOCUMENT a rule belongs to.
  *
- * Phase 2's fixture notes state: *"ABSENT and NULL MEAN DIFFERENT THINGS. The
+ * The contract fixture notes state: *"ABSENT and NULL MEAN DIFFERENT THINGS. The
  * contract specifies the field is PRESENT IFF state == terminal, so absence
  * means 'not terminal'"*, with a deliberately non-conforming nulled document.
  * That is true -- **of the discovery SESSION document's `execution` block.**
@@ -250,8 +249,8 @@ export function normalisePresence(state: unknown): RequestPresence | undefined {
  * looking for a terminal state.
  *
  * The field name matching across two documents is what made the substitution
- * invisible. One concept, two surfaces, opposite rules. Raised with Phase 2 as
- * a contract defect; this module follows the document it actually parses.
+ * invisible. One concept, two surfaces, opposite rules. Raised as a contract
+ * defect; this module follows the document it actually parses.
  */
 function terminalStated(report: RequestStateReport | undefined): boolean {
   return sequence(report?.terminal_sequence);
@@ -265,13 +264,12 @@ function terminalStated(report: RequestStateReport | undefined): boolean {
  * value -- it is **a terminal state with a null sequence**: a finished
  * execution whose end is unknown.
  *
- * Phase 2 adopted Apex's convention across the discovery document rather than
- * scoping the note to one document, which was my preference and the smaller
- * change. Their reason is better than mine: a contract requiring a reader to
- * track per-document presence rules for one field name is the
- * two-surfaces-disagree pattern founded inside a single file. Scoping the note
- * would have made my mistake unreachable for a careful reader and still
- * available to a fast one.
+ * The discovery document adopted Apex's convention rather than keeping a
+ * note scoped to one document, which would have been the smaller change. The
+ * reason is sound: a contract requiring a reader to track per-document
+ * presence rules for one field name is the two-surfaces-disagree pattern
+ * founded inside a single file. Scoping the note would have made the mistake
+ * unreachable for a careful reader and still available to a fast one.
  *
  * **The type system does not enforce this.** Apex's model is
  * `int | None = Field(default=None, ge=1)` with `extra=forbid`, which permits
@@ -374,7 +372,7 @@ export function classifyRequest(report: RequestStateReport | undefined): Classif
   }
 
   // ABSENT or unparseable: this client knows nothing about the execution's
-  // state, which is `disconnected` in the owner's vocabulary rather than any
+  // state, which is `disconnected` in the status vocabulary rather than any
   // kind of outcome.
   return { status: 'disconnected', decision, ...withResume, ...violation };
 }

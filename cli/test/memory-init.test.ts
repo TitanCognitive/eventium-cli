@@ -12,7 +12,7 @@
  *    preserving a pre-existing server, and leaving a malformed file untouched —
  *    and a dry-run writes nothing at all.
  *
- * It uses a real temporary directory, not a filesystem mock: the owner's bar is
+ * It uses a real temporary directory, not a filesystem mock: the bar is
  * actual functional qualification, and the bug most worth catching here (a
  * botched atomic write, a path that did not resolve) only exists on a real FS.
  */

@@ -3,7 +3,7 @@
  *
  * ## Why this is a separate parser and not `fetchCollection`
  *
- * This document names its collection **`sessions`**, not `items`. Phase 5's
+ * This document names its collection **`sessions`**, not `items`. The
  * tie-break was consistency with already-published documents rather than
  * authorship: `ExactRequestEventsDocument` names its collection `events` for
  * its content and is flat, so this one is `sessions` and flat, and a client
@@ -33,7 +33,7 @@
  *
  * ## The governing rule, applied twice in this file
  *
- * Phase 2's general form, after the same shape bit this contract twice:
+ * The general form, after the same shape bit this contract twice:
  * **where a document cannot distinguish two states, a client must not pick one
  * -- least of all the one that reads as "fine".**
  *
@@ -60,24 +60,23 @@
  *
  * **Registered in a CANDIDATE route table, and NOT reachable today.**
  *
- * An earlier version of this note said "it is not in `PROXY_ROUTES`". That
+ * An earlier version of this note said "it is not in the proxy route table". That
  * PREMISE HAS EXPIRED WHILE ITS CONCLUSION HELD, which is the dangerous shape:
- * Phase 2 added the route to the proxy table (`84d0a4f`), so a reader checking
- * `PROXY_ROUTES` now FINDS it and could reasonably conclude this note is
+ * the route has since been added to the proxy table, so a reader checking
+ * that table now FINDS it and could reasonably conclude this note is
  * obsolete and the route usable. It is not.
  *
- * What runs is `13c02c4` / `src-c45dbc465d93`. Measured against
- * `13c02c4:backend/eventium_v1.py` the route is ABSENT -- count 0, with
- * `PROXY_ROUTES` itself present in the same file as the positive control, so
+ * Measured against the deployed build, the route is ABSENT -- count 0, with
+ * the route table itself present in the same file as the positive control, so
  * the zero is a reading and not a broken search.
  *
- * **The anchor is the DEPLOYED SHA, never the route table.** Phase 5 reported
- * this chain "reachable end to end" and withdrew it; Phase 2 said "all three
- * links are reachable" and withdrew it here. Both had stated it correctly as
- * designed-not-available earlier and loosened it in a summary -- a summary
+ * **The anchor is the DEPLOYED build, never the route table.** This chain
+ * has twice been reported "reachable end to end" and the report withdrawn.
+ * It had been stated correctly as designed-not-available earlier and was
+ * loosened in a summary -- a summary
  * drops the qualifier that made the original true. So this stays **designed,
  * not available**: written against a shape read from the handler and from
- * Phase 2's contract fixtures at `84d0a4f`, not against a response anyone has
+ * the contract fixtures, not against a response anyone has
  * received, and nothing here should be cited as working.
  */
 
@@ -102,7 +101,7 @@ export interface ProjectSessionRow {
   /**
    * The SESSION lifecycle string, and **not** execution state.
    *
-   * Phase 5 kept the confusing name and placed it beside `state` so the
+   * The contract keeps the confusing name and places it beside `state` so the
    * distinction is visible rather than implied. Treat it as unrelated to
    * liveness: collapsing the two makes "a session exists" and "work is running"
    * one claim.
@@ -113,7 +112,7 @@ export interface ProjectSessionRow {
   /**
    * `ABSENT | PRESENT | TERMINAL`, set-equal to the reattach read's vocabulary.
    *
-   * **`ABSENT` IS OVERLOADED and no client can de-overload it.** Phase 5
+   * **`ABSENT` IS OVERLOADED and no client can de-overload it.** It was
    * verified on both backend paths that a request with zero durable events is
    * excluded from the join, so discovery reports `ABSENT` for *both*:
    *
@@ -177,7 +176,7 @@ function text(value: unknown): string | undefined {
 }
 
 /**
- * Projects one row onto the owner's status vocabulary.
+ * Projects one row onto the client's status vocabulary.
  *
  * **`awaiting-approval` is derived, not stated.** The document's three states
  * are set-equal to the reattach read's by an enforced test, so there is no
@@ -193,7 +192,7 @@ export function describeSession(row: ProjectSessionRow): DiscoveredSession | und
   // The model requires objects and forbids extras, so the SERVER cannot emit
   // this. That is not a reason to omit the case: the body has been through a
   // proxy, and the client is where a truncated or mixed-up document lands.
-  // Phase 2's rule, after the same reasoning left a gap in their fixtures.
+  // The general rule: tolerate what a proxy can produce, not only what the server can.
   if (typeof row !== 'object' || row === null || Array.isArray(row)) return undefined;
 
   const sessionId = text(row.session_id);
@@ -221,7 +220,7 @@ export function describeSession(row: ProjectSessionRow): DiscoveredSession | und
   // request until the server records the end, so it must not override a live
   // one.
   //
-  // IT IS ALSO THE ONLY DEFINITE ENDING THIS DOCUMENT CARRIES. Phase 5's own
+  // IT IS ALSO THE ONLY DEFINITE ENDING THIS DOCUMENT CARRIES. The contract's
   // derivation table says `TERMINAL` with `cancelled: false` is "completed OR
   // failed" -- because **this document has no `error` field at all**. So the
   // absence of an error here is NOT evidence of success, unlike on the
@@ -356,7 +355,7 @@ export function reattachable(
  *
  * `not-served` is the EXPECTED outcome today and the caller must say so rather
  * than blame the developer: the route is registered in a candidate route table
- * and absent from the deployed `13c02c4`.
+ * and absent from the deployed build.
  */
 export type ProjectSessionsOutcome =
   | {

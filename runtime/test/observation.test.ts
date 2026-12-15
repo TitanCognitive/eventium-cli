@@ -1,8 +1,8 @@
 /**
- * The observation this client hands Phase 5's continuity check.
+ * The observation this client hands the server-side continuity check.
  *
- * Verified ONCE against the real contract (`f6ada36`) by compiling an
- * assignment of `toObservation`'s output to their `SurfaceObservation`,
+ * Verified ONCE against the real contract by compiling an
+ * assignment of `toObservation`'s output to its `SurfaceObservation` type,
  * and by running `inspectContinuity` on the result. Those checks live in
  * another repository on another branch, so they cannot run here — what
  * runs here is everything that would make them fail.
@@ -43,7 +43,7 @@ function meta(overrides: Partial<SessionMeta> = {}): SessionMeta {
 
 describe('the observation this client can honestly produce', () => {
   it('OMITS every field it does not know, rather than filling it', () => {
-    // The whole reason Phase 5 narrowed the contract. A fabricated
+    // The whole reason the contract was narrowed. A fabricated
     // `tenantId` would NOT have failed: two zero-uuids compare equal, so
     // the ownership check would have reported agreement for exactly the
     // surfaces that cannot perform it.

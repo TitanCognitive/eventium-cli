@@ -123,8 +123,7 @@ export interface RecallOptions {
    * accept, protocol version and session id, and nothing else.
    *
    * So the server scopes the answer **by credential alone**. Consequences,
-   * stated because the first version of this comment implied the opposite and
-   * the claim travelled into a release register:
+   * stated because the first version of this comment implied the opposite:
    *
    *  - ATLAS-FIRST item 2 (project-specific context) is **weaker than
    *    "project-scoped"**: nothing the client sends selects a project.
@@ -160,17 +159,61 @@ function blank(value: string | undefined): boolean {
 }
 
 /**
- * Split a recall response into individual facts.
+ * The facts in a recall response: the `content` of each memory, and nothing else.
  *
- * Deliberately forgiving: the MCP tool returns prose whose exact shape is the
- * server's to change, and a parser that demands a format would turn a
- * rewording into an outage. Lines, trimmed, bullets stripped, blanks dropped.
+ * `memory_recall` answers with a JSON document serialised into the tool's text
+ * content — `{ok, query, memories: [{content, payload, score, ...}], ...}`,
+ * pretty-printed. This function used to assume prose and split the text on
+ * newlines, so every line of that JSON became a "fact": the braces,
+ * `"ok": true`, and each row's engine fields were injected into the turn as
+ * project memory, the fact count was a line count, and a recall that found
+ * NOTHING still produced "facts" and was reported as grounded. Read from the
+ * source on 2026-12-15; the shape was confirmed on the wire the same night.
+ *
+ * So: when the text is that JSON, take `content` from each entry of
+ * `memories` and ignore every other field — the row shape is the server's to
+ * change, unknown fields are never rendered, and a memory's identifiers are
+ * not facts. Only a reply that is NOT JSON falls back to the forgiving line
+ * split (lines, trimmed, bullets stripped, blanks dropped), which is what a
+ * prose answer from some other server would need.
  */
 export function parseRecalledFacts(text: string): string[] {
+  const structured = factsFromRecallJson(text);
+  if (structured !== null) return structured;
   return text
     .split(/\r?\n/)
     .map((line) => line.replace(/^\s*[-*•]\s*/, '').trim())
     .filter((line) => line !== '');
+}
+
+/**
+ * `null` when the text is not a recall JSON document, so the caller can tell
+ * "not JSON" from "JSON with no memories" — the second is a real, empty answer.
+ */
+function factsFromRecallJson(text: string): string[] | null {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith('{')) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return null;
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+  const memories = (parsed as { memories?: unknown }).memories;
+  // An object with no `memories` array is JSON this function does not
+  // understand. Returning [] would report "nothing stored"; returning null
+  // would line-split a JSON document, which is the bug. It carries no facts.
+  if (!Array.isArray(memories)) return [];
+  const facts: string[] = [];
+  for (const entry of memories) {
+    if (entry === null || typeof entry !== 'object') continue;
+    const content = (entry as { content?: unknown }).content;
+    if (typeof content !== 'string') continue;
+    const fact = content.trim();
+    if (fact !== '') facts.push(fact);
+  }
+  return facts;
 }
 
 /**

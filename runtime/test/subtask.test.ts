@@ -1,7 +1,7 @@
 /**
  * Delegation: parallel children, no recursion, no widening of permission.
  *
- * Owner item 4. The properties worth testing are not "it returns an answer" —
+ * The properties worth testing are not "it returns an answer" —
  * they are the ones whose failure is invisible:
  *
  *  - a child **cannot** delegate. Enforced by building its registry without

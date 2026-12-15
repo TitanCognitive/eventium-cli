@@ -24,8 +24,14 @@ import {
   type ClientConfigTarget,
   type ConfigFormat,
   type MergeOutcome,
+  type InstallInspection,
+  type RemoveOutcome,
   mergeJsonMcpServers,
   mergeCodexToml,
+  inspectJsonMcpServer,
+  inspectCodexToml,
+  removeJsonMcpServer,
+  removeCodexToml,
   MalformedConfigError,
   ManagedEntryCollisionError,
 } from './mcp-config.js';
@@ -127,7 +133,7 @@ export function selectPlan(projectDir: string, homeDir: string, opts: SelectOpti
     }
   } else {
     // Default: Claude Code + VS Code always (they share the harmless project
-    // file); Codex only if detected, so we never drop a stray ~/.codex file on
+    // file); Codex only if detected, so we never drop a stray `~/.codex/config.toml` on
     // someone who does not use it.
     clientIds = ['claude-code', 'vscode'];
     if (opts.detected.has('codex')) clientIds.push('codex');
@@ -245,6 +251,120 @@ export async function applyPlan(
       existed,
       outcome: merged.outcome,
       ...(merged.text === undefined ? {} : { text: merged.text }),
+      wrote: shouldWrite,
+    });
+  }
+  return results;
+}
+
+// ---------------------------------------------------------------------------
+// Inspection (for `eventium memory clients` and the status summary)
+// ---------------------------------------------------------------------------
+
+/** Per-file inspection result — read-only, never writes, never throws on parse. */
+export interface InspectResult {
+  readonly absPath: string;
+  readonly clients: readonly string[];
+  readonly format: ConfigFormat;
+  readonly existed: boolean;
+  readonly inspection: InstallInspection;
+}
+
+/**
+ * Inspect every file in the plan, reading each once. A missing file is reported
+ * `existed: false` with an `absent` inspection; a malformed one is reported, not
+ * thrown. Used by the status view and as the pre-filter for {@link repairPlan}.
+ */
+export async function inspectInstalls(plan: readonly PlanEntry[]): Promise<InspectResult[]> {
+  const results: InspectResult[] = [];
+  for (const entry of plan) {
+    const { text: existing, existed } = await readIfExists(entry.absPath);
+    const inspection =
+      entry.format === 'toml-codex' ? inspectCodexToml(existing) : inspectJsonMcpServer(existing);
+    results.push({
+      absPath: entry.absPath,
+      clients: entry.clients.map((c) => c.label),
+      format: entry.format,
+      existed,
+      inspection,
+    });
+  }
+  return results;
+}
+
+// ---------------------------------------------------------------------------
+// Repair (criterion 13) — re-merge, but ONLY where an entry already exists
+// ---------------------------------------------------------------------------
+
+/**
+ * Repair the eventium entry in-place everywhere it already exists. Repair does
+ * NOT create new installs — a file with no eventium entry is left untouched and
+ * not reported (that is what `init` is for). This is implemented by inspecting
+ * first and then running the ordinary, already-verified merge only on the files
+ * that carry an entry (managed, foreign or malformed): a managed-but-stale entry
+ * is restored to canonical (`updated`), an already-correct one is a no-op
+ * (`unchanged`), a foreign or malformed one is `refused` — never silently
+ * rewritten. Every other server/table in each file is preserved by the merge.
+ */
+export async function repairPlan(
+  plan: readonly PlanEntry[],
+  dryRun: boolean,
+  opts: ApplyOptions = {},
+): Promise<EntryResult[]> {
+  const inspected = await inspectInstalls(plan);
+  const toRepair = plan.filter((_, i) => inspected[i]!.inspection.state !== 'absent');
+  return applyPlan(toRepair, dryRun, opts);
+}
+
+// ---------------------------------------------------------------------------
+// Removal (criterion 13) — the inverse of init, same never-clobber discipline
+// ---------------------------------------------------------------------------
+
+/** Per-file outcome after removing (or previewing the removal of) the entry. */
+export interface RemoveEntryResult {
+  readonly absPath: string;
+  readonly clients: readonly string[];
+  readonly format: ConfigFormat;
+  readonly existed: boolean;
+  readonly outcome: RemoveOutcome;
+  readonly detail?: string;
+  /** The rewritten text (for a dry-run preview); absent unless `removed`. */
+  readonly text?: string;
+  readonly wrote: boolean;
+}
+
+/**
+ * Remove the eventium entry from every file in the plan, preserving all other
+ * servers/tables/keys. A file with no entry exits cleanly (`absent`, nothing
+ * written); an unmanaged same-named entry is `refused-foreign` unless `force`;
+ * a malformed file is `refused-malformed` and never rewritten. Writes are
+ * atomic (temp + rename), and `dryRun` writes nothing while still reporting what
+ * would change.
+ */
+export async function removePlan(
+  plan: readonly PlanEntry[],
+  dryRun: boolean,
+  opts: ApplyOptions = {},
+): Promise<RemoveEntryResult[]> {
+  const results: RemoveEntryResult[] = [];
+  for (const entry of plan) {
+    const { text: existing, existed } = await readIfExists(entry.absPath);
+    const removed =
+      entry.format === 'toml-codex'
+        ? removeCodexToml(existing, entry.absPath, { force: opts.force === true })
+        : removeJsonMcpServer(existing, entry.absPath, { force: opts.force === true });
+
+    const shouldWrite = !dryRun && removed.outcome === 'removed' && removed.text !== undefined;
+    if (shouldWrite) await writeFileAtomic(entry.absPath, removed.text!);
+
+    results.push({
+      absPath: entry.absPath,
+      clients: entry.clients.map((c) => c.label),
+      format: entry.format,
+      existed,
+      outcome: removed.outcome,
+      ...(removed.detail === undefined ? {} : { detail: removed.detail }),
+      ...(removed.text === undefined ? {} : { text: removed.text }),
       wrote: shouldWrite,
     });
   }

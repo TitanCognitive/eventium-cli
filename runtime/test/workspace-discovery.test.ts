@@ -44,10 +44,10 @@ const KEY = 'ev_test_not_a_real_key';
  * The item shape `GET /api/workspaces` actually returns.
  *
  * READ FROM THE SERVER'S SOURCE, not invented here:
- * `unified_chat/repository.py::scopes()` builds these dicts, and
- * `resources.py:2909` filters them to `kind == "workspace"` before the route
- * returns `{schema_version, items}`. Corroborated independently by Phase 2,
- * who named `workspace_id` and `is_selected` from the same handler.
+ * the server's scope listing builds these dicts, and
+ * the route handler filters them to `kind == "workspace"` before it
+ * returns `{schema_version, items}`. Corroborated independently by a second
+ * reading that named `workspace_id` and `is_selected` from the same handler.
  *
  * This matters more than a fixture usually does. The first version of this
  * file used `{id, name}` — which the server never sends — and every test

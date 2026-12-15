@@ -3,7 +3,7 @@
  * a proof.
  *
  * Adopted from Apex's `eventium.stream.v1`, which carries `sequence: int ≥ 1`
- * on every event. Phase 2 has accepted it for EV-GW-1.
+ * on every event. It has been accepted for EV-GW-1.
  *
  * ## Why this matters more here than it would elsewhere
  *
@@ -18,8 +18,8 @@
  *
  * ## Not every surface sends the field, and that shapes the design
  *
- * This said "EV-GW-1 does not send `sequence` today". It does: Phase 2
- * measured the DEPLOYED `routes.py` at `cdfcbf5` and every frame is
+ * This said "EV-GW-1 does not send `sequence` today". It does: measured
+ * on the DEPLOYED server, every frame is
  * stamped before its type is consulted, so an unrecognised event type
  * still occupies a number.
  *
@@ -60,7 +60,7 @@ export interface SequenceGap {
  * starts at 10 is a paged read, not nine lost events -- only the caller knows
  * whether it asked for the start, and inventing leading loss is a false
  * positive in the direction that teaches people to ignore the real alert.
- * Phase 5 reached the same conclusion independently for the same reason.
+ * The server side reached the same conclusion independently for the same reason.
  */
 function reconcileGaps(seen: ReadonlySet<number>): SequenceGap[] {
   const ordered = [...seen].sort((left, right) => left - right);
@@ -161,10 +161,10 @@ export class SequenceTracker {
    * stream the question is "what never arrived", and there an out-of-order
    * arrival must be reconciled.
    *
-   * Found by Phase 5's differential: a stream delivering 5, 1, 3 is missing
+   * Found by a differential test: a stream delivering 5, 1, 3 is missing
    * 2 and 4, and this reported it clean because 1 and 3 each arrived below
-   * the running maximum and were dismissed as reordering. Their batch
-   * function sorted first and got it right.
+   * the running maximum and were dismissed as reordering. A batch
+   * function that sorts first gets it right.
    */
   report(): SequenceReport {
     const state: SequenceState =
@@ -185,7 +185,7 @@ export class SequenceTracker {
       // `describeGaps` already refused to speak here because it tests
       // `state` first, but that is protection by ORDERING. `gaps` is a
       // public field and a consumer reading it directly got the confident
-      // answer. Found by running Phase 5's defect inputs against this
+      // answer. Found by running known defect inputs against this
       // tracker instead of trusting its doc comment.
       gaps: state === 'inconsistent' ? [] : reconcileGaps(this.seen),
       highest: this.last,
@@ -268,8 +268,8 @@ const DURABILITIES = new Set<Durability>(['telemetry', 'replayable', 'audit']);
  * existed, because a surface that does not label its events is not
  * making a claim about them.
  *
- * This said "EV-GW-1 does not send this field today". It does — Phase 2
- * measured the deployed `routes.py` at `cdfcbf5`: content events
+ * This said "EV-GW-1 does not send this field today". It does — measured
+ * on the deployed server: content events
  * `replayable`, `usage` and `error` `audit`, nothing `telemetry`. So null
  * is no longer the normal case on that surface; it is the normal case on
  * every surface that does not classify, which is why the null path stays

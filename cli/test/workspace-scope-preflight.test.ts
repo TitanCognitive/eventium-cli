@@ -4,9 +4,8 @@
  *
  * ## Why a pre-flight rather than better error text
  *
- * `POST /api/dev/agent/turn` read `X-Eventium-Workspace-Id` raw and metered on
- * it, so each distinct header value minted its own daily allowance. Phase 2's
- * candidate resolves the header through workspace membership and returns a
+ * `POST /api/dev/agent/turn` takes `X-Eventium-Workspace-Id`. The server
+ * resolves the header through workspace membership and returns a
  * terminal **403 WORKSPACE_SCOPE_NOT_FOUND** when there is none.
  *
  * Measured on both clients: the id is sourced from a config file
@@ -157,7 +156,7 @@ describe('the probes use the RESOLVED endpoint, not the raw config field', () =>
   // The type error was the ONLY thing reporting it. Nothing else would: the
   // call returns an outcome either way, and `unreachable` is a legitimate
   // answer on this platform, so a broken URL is indistinguishable from the
-  // CPU-starved edge proxy it would be blamed on. Hence a guard that does not
+  // flaky edge proxy it would be blamed on. Hence a guard that does not
   // depend on the field staying optional.
   const SOURCE = readFileSync(new URL('../src/commands/doctor.ts', import.meta.url), 'utf8');
 

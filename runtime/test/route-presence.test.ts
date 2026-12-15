@@ -15,8 +15,8 @@ describe('routeNotServed', () => {
   it('🔴 405, which is how the /api family expresses an absent route', () => {
     // The whole reason this function exists. A CORS catch-all registers every
     // path under `/api` for OPTIONS, so a GET to an unregistered path fails
-    // METHOD matching rather than PATH matching and Flask answers 405.
-    // Measured against production 2026-11-20; restated by Phase 2 2026-12-02.
+    // METHOD matching rather than PATH matching and the server answers 405.
+    // Measured against production 2026-11-20; confirmed again 2026-12-02.
     // Three client sites tested 404 alone and so could never report absence.
     expect(routeNotServed(405, '/api/dev/agent/models')).toBe(true);
     expect(routeNotServed(405, 'https://api.eventium.ai/api/dev/agent/models')).toBe(true);
@@ -24,7 +24,7 @@ describe('routeNotServed', () => {
 
   it('🔴 405 on /v1 is NOT absence: there the route is REGISTERED', () => {
     // The reversal, and the reason this takes a path at all. Measured
-    // 2026-11-28 on api and api-next, 3/3 stable:
+    // 2026-11-28 on the production and staging hosts, 3/3 stable:
     //   GET  /v1/projects/<uuid>                  -> 401 registered
     //   POST /v1/projects/<uuid>/sessions         -> 405 registered, GET-only
     //   GET  /v1/projects/<uuid>/artifacts/latest -> 404 no such rule

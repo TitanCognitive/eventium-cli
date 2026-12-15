@@ -17,8 +17,8 @@
  * the remedy it suggests costs money.
  *
  * And there is a fourth reason the class is easy to get wrong: the SAME
- * status means OPPOSITE things on two paths. The owner-approved candidate
- * `b674e6f` exempts exactly `/api/dev/agent/{models,turn}` from the Atlas
+ * status means OPPOSITE things on two paths. The approved server
+ * change exempts exactly `/api/dev/agent/{models,turn}` from the Atlas
  * gate, so a 403 THERE is a deployment state and buying a plan changes
  * nothing. On `/v1/` the gate is deliberate and permanent, and no deploy
  * clears it. A note that says "deployment gap" for both sends an
@@ -80,8 +80,8 @@ describe('an Atlas refusal is explained by what it actually means', () => {
     //
     // The wording is "state" rather than "gap" deliberately. "Gap" said the
     // fix was unshipped, which was true while the exemption sat on a branch
-    // and stopped being the only possibility once the owner approved
-    // `b674e6f`: after that deploy, a 403 here is a REGRESSION or a deploy
+    // and stopped being the only possibility once the exemption was
+    // approved for release: after that deploy, a 403 here is a REGRESSION or a deploy
     // that did not land. "State" covers both without naming a cause the
     // client cannot see.
     const note = noteFor(403, '{"error": "Atlas access required"}');
@@ -120,7 +120,7 @@ describe('an Atlas refusal is explained by what it actually means', () => {
 });
 
 describe('the remedy the server names is passed through, in the shape reviewed and no other', () => {
-  /** Phase 2's richer refusal, as the owner-approved candidate emits it. */
+  /** The richer refusal, as the server emits it. */
   const RICH = JSON.stringify({
     error: 'Atlas access required',
     reason: 'atlas_entitlement_absent',
@@ -141,10 +141,10 @@ describe('the remedy the server names is passed through, in the shape reviewed a
   });
 
   it('joins to the configured host FAITHFULLY, even where the guide 404s there', () => {
-    // Phase 7 measured the advertised path per host: 200 on production
+    // Measured, the advertised path per host: 200 on production
     // (api.eventium.ai 302s to developer.eventium.ai), 404 on
-    // api-next.eventium.ai, and no connection at all to developer-next.
-    // api-next is where certification probes.
+    // api-staging.example, and no connection at all to the matching developer host.
+    // A non-production host is where acceptance runs before release.
     //
     // So this pins a DECISION rather than a behaviour: the client reports
     // the path against the host that sent it, and does not rewrite a
@@ -152,8 +152,8 @@ describe('the remedy the server names is passed through, in the shape reviewed a
     // of that deployment rather than a client bug, and hardcoding an origin
     // would be correct exactly until the hosts change.
     const note =
-      noteForGatewayRefusal(ATLAS, 403, RICH, 'https://api-next.eventium.ai').note ?? '';
-    expect(note).toContain('https://api-next.eventium.ai/docs/guides/plans-and-usage.html');
+      noteForGatewayRefusal(ATLAS, 403, RICH, 'https://api-staging.example').note ?? '';
+    expect(note).toContain('https://api-staging.example/docs/guides/plans-and-usage.html');
     expect(note).not.toContain('developer.eventium.ai');
   });
 

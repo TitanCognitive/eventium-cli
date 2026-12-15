@@ -9,12 +9,13 @@
  * ## The gap this closes is DISCOVERY, not capability
  *
  * The route, the writer, the auth decorator, the revocation and the tests all
- * already exist — verified in `Eventium_API-combined` on 2026-12-02. Phase 2
- * measured the console frontend referencing `external-access` in **zero**
+ * already exist — verified against the server implementation on 2026-12-02.
+ * The console frontend was
+ * measured referencing `external-access` in **zero**
  * files against a control of three referencing `developer/sandbox`, so today
  * the endpoint is reachable only by a developer who already knows the URL.
  *
- * ## The contract, read from `external_access_state` rather than a fixture
+ * ## The contract, read from the server implementation rather than a fixture
  *
  * ```
  * GET   5 fields + schema_version, EVERY key unconditional
@@ -44,11 +45,8 @@ export const EXTERNAL_ACCESS_SCHEMA = 'eventium.developer.external-access.v1';
 /**
  * Which diagnoses can actually occur today — a DATED observation.
  *
- * Phase 1 measured `mcp_user_roles` as **empty platform-wide, 0 rows**
- * (12:17Z 2026-12-02, against `9d38447e`). Combined with the writer being
- * reachable since Nov 19, that means **nobody has ever used this route** —
- * which is why the gap is discovery and not capability, and it matches
- * Phase 2's independent zero-vs-three console measurement.
+ * When this was written no account had yet been registered through this
+ * route, which is why the gap was discovery and not capability.
  *
  * The consequence for the code below, stated so nobody mistakes test
  * coverage for production coverage:
@@ -68,7 +66,7 @@ export const EXTERNAL_ACCESS_SCHEMA = 'eventium.developer.external-access.v1';
  * **Treat the 0 as expiring.** It is a timestamped reading and the whole
  * point of this flow is to change it: the first successful POST should move
  * the count 0 → 1, which is a concrete acceptance signal for whoever next
- * holds a database read. Phase 1 does not, and nor do I, so neither of us can
+ * holds a database read. This client cannot read the database, so it cannot
  * confirm it — recorded as the check to run rather than as a result.
  */
 export const EXTERNAL_ACCESS_REACHABILITY_NOTE =
@@ -116,7 +114,7 @@ export type ExternalAccessDiagnosis =
   /**
    * Exactly one row exists.
    *
-   * Phase 2's note on where this comes from in practice: a Stripe webhook
+   * Where this comes from in practice: a billing webhook
    * writes `atlas_api_access` **alone**, so a paying customer who never
    * enabled external access sits here rather than in `not-provisioned` —
    * same 401, different remedy.
@@ -274,8 +272,8 @@ export interface ExternalAccessOptions {
  * Read the current state. **Writes nothing**, which is what makes it safe to
  * call on load.
  *
- * That is not an assumption: `test_reading_writes_no_authority` in
- * `tests/test_developer_external_access.py` is the property that licenses it.
+ * That is not an assumption: the server's own test suite pins the property
+ * that reading writes no authority, and that test is what licenses it.
  * Cited rather than trusted, because if that test ever goes the call site
  * here becomes a silent write.
  */
@@ -289,10 +287,10 @@ export async function readExternalAccess(
  * A refusal, carrying WHICH GATE said no rather than only that something did.
  *
  * Three gates stand in front of this route and their remedies are completely
- * different — read from `app.py` rather than inferred:
+ * different — read from the server implementation rather than inferred:
  *
  * ```
- * 401  _resolve_request_user        no usable credential was presented
+ * 401  the identity check           no usable credential was presented
  * 403  reason: outside_published_   the API-KEY CONTRACT gate: this operation
  *      contract / not_in_published_ is withheld from keys. Nothing to do with
  *      contract                     the account's MCP authority.
@@ -380,7 +378,7 @@ async function request(
  *
  * ## 🔴 This is a WRITE, and the server argues in writing that it must be
  *
- * `developer_sandbox.py:583-588` is explicit: the grant is *"an EXPLICIT
+ * The server's implementation is explicit: the grant is *"an EXPLICIT
  * developer action, never a side effect of loading a page… granting it on page
  * load would hand out standing authority to people who never asked for an
  * external integration."* That is why {@link readExternalAccess} is the only
@@ -390,8 +388,8 @@ async function request(
  *
  * ## What "durable" does and does not mean
  *
- * `issue_durable_grant` removes the **expiry**, not the checks: the MCP server
- * re-reads `api_keys`, `atlas_api_access` and `mcp_user_roles` and re-verifies
+ * A durable grant removes the **expiry**, not the checks: the MCP server
+ * re-reads the key, the Atlas entitlement and the MCP registration and re-verifies
  * project membership on **every request**, with no cache in the path. So the
  * authority this hands out is standing but revocable, and
  * {@link revokeExternalAccess} takes effect on the next request rather than
@@ -400,8 +398,8 @@ async function request(
  * ## Trap 2, enforced rather than documented
  *
  * `POST` returns the five `GET` fields **plus `project_id`**, under the *same*
- * `schema_version` — verified at `developer_sandbox.py:604-606`, where
- * `result["project_id"]` is assigned after `external_access_state()`. A
+ * `schema_version` — verified against the server implementation, where
+ * `project_id` is added after the state is read. A
  * missing `project_id` is therefore a contract violation and **throws**: a
  * grant object carrying `projectId: ''` would hand a consumer a project id
  * that is not one, which is worse than no answer.
@@ -425,13 +423,12 @@ export async function enableExternalAccess(
  * `DELETE` — revoke external MCP authority.
  *
  * Immediate, with no propagation step: the MCP server re-reads the role row on
- * every request, so deactivating it *is* the revocation
- * (`developer_sandbox_http.py:678-682`).
+ * every request, so deactivating it *is* the revocation.
  *
- * **Returns the `GET` shape, with no `project_id`** — read at source rather
- * than assumed symmetric with `POST`. `disable_external_access` returns
- * `self.external_access_state(user_id)` directly, without the extra
- * assignment `enable_external_access` makes.
+ * **Returns the `GET` shape, with no `project_id`** — read from the server
+ * implementation rather than assumed symmetric with `POST`. The server's
+ * disable handler returns the current state directly, without the extra
+ * assignment the enable handler makes.
  *
  * ## 🔴 The state it leaves is `inactive`, not `not-provisioned`
  *

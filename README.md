@@ -27,4 +27,18 @@ npm install -g @eventium/cli      # the published package
 
 Build from source: `cd cli && npm ci && npm run build`.
 
+## Tests
+
+```bash
+cd runtime && npm ci && npx vitest run
+cd cli && npm ci && npm run build && npx vitest run
+```
+
+Both suites run from this repository alone. Tests that compare the CLI with
+other Eventium clients or with documentation kept elsewhere are not included
+here, because they cannot run without those files.
+
+`node scripts/check-public-source.mjs` checks that nothing in the tree refers
+to anything outside it.
+
 Licensed under Apache-2.0 — see [LICENSE](LICENSE).

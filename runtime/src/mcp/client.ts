@@ -7,20 +7,20 @@
  *
  * **It exposes 23 tools, not seven.** This docblock said "exactly seven
  * identity-scoped memory and rules tools" until 2026-12-02, which was wrong
- * and had already been corrected elsewhere: `APEX_ATLAS_TOOL_ALLOWLIST` holds
+ * and had already been corrected elsewhere: the server's tool allowlist holds
  * **23** — the 7 memory/rule tools plus **16** governed Orion structure tools
  * gated on `atlas.structure.read/write`, which are **capability-gated, not
  * denied**.
  *
- * Worth recording HOW this one survived. I swept the lane for that claim on
- * 2026-11-29, found one site, fixed it, and reported "only this line" to
- * Phase 1. The sweep searched `\b7 tools\b` and `\bseven tools\b`; this
+ * Worth recording HOW this one survived. A sweep for that claim on
+ * 2026-11-29 found one site, fixed it, and reported "only this line".
+ * The sweep searched `\b7 tools\b` and `\bseven tools\b`; this
  * sentence says "seven identity-scoped memory and rules tools", so the words
  * `seven` and `tools` are four words apart and neither pattern matched.
- * **The search was shaped for the phrasing I expected rather than for the
+ * **The search was shaped for the expected phrasing rather than for the
  * claim**, and it turned up only by accident while grepping for something
  * else. A census is only as wide as its pattern, and "only this line" was a
- * claim about my pattern, not about the lane.
+ * claim about the pattern, not about the codebase.
  *
  * Note this client does not depend on the count: it registers whatever
  * `tools/list` returns, filtered by name in `memory/tools.ts`. The number was
@@ -76,8 +76,8 @@ export interface McpClientOptions {
    *
    * REQUIRED for any memory operation on the developer lane — which is every
    * lane this client uses. The server builds identity from headers and resolves
-   * NO project from the credential (confirmed from source by Phase 1 and
-   * Phase 2, 2026-12-05: tenant/user come from the credential, project/session
+   * NO project from the credential (confirmed against the server implementation,
+   * 2026-12-05: tenant/user come from the credential, project/session
    * come only from headers), so an absent project id makes the first
    * `tools/call` to a memory tool raise
    *   "Canonical tenant, user, project, and session headers are required"
@@ -213,9 +213,42 @@ export class McpClient {
     }
   }
 
+  /**
+   * Send a request WITHOUT a handshake first, and make one only if the server
+   * asks for it.
+   *
+   * The hosted Eventium MCP is stateless: every POST stands alone, it issues no
+   * `Mcp-Session-Id`, and it answers `tools/call` with no `initialize` before
+   * it. Handshaking anyway cost two extra HTTP requests per client -- and each
+   * is a COUNTED request against the developer's allowance. Measured on
+   * production 2026-12-16 with the published CLI 0.3.5: one `eventium memory`
+   * command moved the usage counter by 3 and wrote three rows (200, 202, 200).
+   *
+   * A stateful server refuses an un-initialised request with 400 or 404. Then,
+   * and only then, one real handshake is made and the request is retried once.
+   * If that handshake returns no session id the server is stateless after all
+   * and the handshake is forgotten, so the next request is handshake-free
+   * again. The same rule the API's own bridge to the hosted MCP follows.
+   *
+   * A genuine 400 or 404 (a bad argument, a wrong URL) therefore costs one
+   * handshake and one retry before it is raised -- bounded, and the error the
+   * caller sees is the server's answer to the retried request.
+   */
+  private async request(method: string, params: unknown, signal?: AbortSignal): Promise<unknown> {
+    if (this.initialised) return this.call(method, params, signal);
+    try {
+      return await this.call(method, params, signal);
+    } catch (error) {
+      const status = error instanceof EventiumRuntimeError ? error.status : undefined;
+      if (status !== 400 && status !== 404) throw error;
+      await this.initialize(signal);
+      if (this.sessionId === null) this.initialised = false;
+      return this.call(method, params, signal);
+    }
+  }
+
   async listTools(signal?: AbortSignal): Promise<McpToolDescriptor[]> {
-    await this.initialize(signal);
-    const result = (await this.call('tools/list', {}, signal)) as { tools?: McpToolDescriptor[] };
+    const result = (await this.request('tools/list', {}, signal)) as { tools?: McpToolDescriptor[] };
     return result?.tools ?? [];
   }
 
@@ -224,8 +257,7 @@ export class McpClient {
     args: Record<string, unknown>,
     signal?: AbortSignal,
   ): Promise<{ text: string; isError: boolean; raw: unknown }> {
-    await this.initialize(signal);
-    const result = (await this.call('tools/call', { name, arguments: args }, signal)) as {
+    const result = (await this.request('tools/call', { name, arguments: args }, signal)) as {
       content?: { type?: string; text?: string }[];
       isError?: boolean;
     };

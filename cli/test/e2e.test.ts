@@ -15,7 +15,7 @@
  * is not something a harness can tell you.
  *
  * The gateway here is a small Node server replaying the same contract the
- * Python handler is held to by `devtools/contract/ev-gw-1/fixtures.json`,
+ * Python handler is held to by the EV-GW-1 contract fixtures,
  * rather than spawning Python — so this suite runs anywhere Node does. The
  * Python handler has its own conformance tests against that same artifact.
  */
@@ -719,11 +719,17 @@ describe('authorization refusals reach the developer', () => {
     expect(result.stderr).not.toContain('null');
   }, 60_000);
 
-  it('tells a developer whose stored credential was REJECTED to replace it', async () => {
+  it('tells a developer whose stored credential was REJECTED to diagnose it, not blindly re-login', async () => {
     // The gap this exists for: the sign-in hint was keyed on the code this CLI
     // raises when it holds NO credential -- whose own message already says to
     // run `eventium login` -- so it fired where it was redundant and was
     // silent here, where a credential exists and the server refused it.
+    //
+    // CORRECTED 2026-12-11: it used to LEAD with "expired or been revoked — run
+    // login", which sends a developer whose real problem is a wrong credential
+    // kind or a missing account grant in a circle, because a new sign-in mints
+    // the same kind. It now leads with `doctor` and names the cause login
+    // cannot fix.
     const baseUrl = await startRefusingGateway('', undefined, 401);
     const result = await runCli(['exec', 'anything', '--allow-insecure-loopback'], {
       EVENTIUM_BASE_URL: baseUrl,
@@ -731,7 +737,10 @@ describe('authorization refusals reach the developer', () => {
     });
 
     expect(result.stderr).toMatch(/was rejected by the server/);
-    expect(result.stderr).toMatch(/expired or been revoked/);
+    // Leads with diagnosis rather than a blind re-login.
+    expect(result.stderr).toMatch(/eventium doctor/);
+    // Names the cause a new sign-in cannot fix — the whole point of the change.
+    expect(result.stderr).toMatch(/different credential KIND|account grant/);
     // And NOT the wording for holding no credential at all, which would be
     // wrong while one is sitting in the store.
     expect(result.stderr).not.toMatch(/not signed in/i);

@@ -1,9 +1,9 @@
 /**
  * `eventium events` — replay a session's durable events from a cursor.
  *
- * ## Requirement 4, and why a GET is the whole safety argument
+ * ## Replay, and why a GET is the whole safety argument
  *
- * The owner's requirement is "durable event replay and deduplication **without
+ * The requirement is "durable event replay and deduplication **without
  * starting duplicate execution**". `GET /v1/sessions/{id}/events` is deployed
  * and proxied, reads `Last-Event-ID`, and streams SSE.
  *

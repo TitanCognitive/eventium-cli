@@ -4,7 +4,7 @@
  * `VERSION` is `0.1.0` for every build ever made of this release, so a bug
  * report, a server log line or an acceptance result attributed to it names
  * nothing. The extension already carries a stamp for exactly this reason —
- * Phase 2 called it a real defect rather than a cosmetic one — and the CLI is
+ * its absence is a real defect rather than a cosmetic one — and the CLI is
  * the deliverable an external developer actually installs.
  *
  * It matters more here than there, because this identity goes ON THE WIRE:

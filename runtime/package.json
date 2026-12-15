@@ -44,7 +44,9 @@
     "typecheck": "tsc --noEmit",
     "test": "npm run typecheck && vitest run",
     "test:watch": "vitest",
-    "lint": "eslint src test"
+    "lint": "eslint src test",
+    "verify:disclosure": "node ../scripts/check-disclosure.mjs",
+    "prepublishOnly": "npm run verify:disclosure"
   },
   "devDependencies": {
     "@types/node": "22.10.2",

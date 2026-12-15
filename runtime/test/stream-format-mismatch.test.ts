@@ -5,25 +5,25 @@
  *
  * This file was written on a claim that turned out to be misattributed: that
  * the `/v1` session API streams NDJSON. **It does not, as far as anyone has
- * measured.** `_governed_replay_ndjson` and `application/x-ndjson` live in
- * `unified_chat/chat.py` and serve **`/api/chat/stream`**. `/v1/chat/stream` is
- * a PROXIED route (`eventium_v1.py:49`) whose handler FORWARDS the upstream
- * Content-Type from Apex (`:1310`), so no layer we control declares it.
+ * measured.** The NDJSON replay and `application/x-ndjson` belong to
+ * the chat service and serve **`/api/chat/stream`**. `/v1/chat/stream` is
+ * a PROXIED route whose handler FORWARDS the upstream
+ * Content-Type from Apex, so no layer this client can read declares it.
  *
  * Content-types, with provenance kept separate because it matters here:
  *
  * | operation | content-type | how known |
  * |---|---|---|
- * | `/api/dev/agent/turn` | `text/event-stream` | source, `dev_agent/routes.py:521` |
- * | `/api/chat/stream` | `application/x-ndjson` | source, `unified_chat/chat.py:2402` |
+ * | `/api/dev/agent/turn` | `text/event-stream` | server source |
+ * | `/api/chat/stream` | `application/x-ndjson` | server source |
  * | `/v1/chat/stream` | forwarded from Apex | UNKNOWN |
  * | `/v1/sessions/{id}/events` | forwarded from Apex | UNKNOWN |
  *
  * So **this client's SSE parsing is correct for the endpoint it actually**
  *
  * That correctness has TWO independent supports, which is worth separating:
- * Phase 2 read the mimetype from source, and this session put **12 successful
- * turns** through this parser against production on 2026-11-28 (5 burst + 2
+ * the mimetype was read from the server's source, and **12 successful
+ * turns** went through this parser against production on 2026-11-28 (5 burst + 2
  * tool-using + 6 rate-arm, all HTTP 200 with parsed answers). The second is the
  * stronger evidence for the question that matters: a mimetype says what the
  * server INTENDED to send, whereas twelve parsed turns prove the server and
@@ -63,7 +63,7 @@
  * The hold-open case is the dangerous one. It was also described here as the
  * NORMAL one for `/v1`, on a second relayed claim that has since been
  * withdrawn: `X-Eventium-Disconnect-Policy: continue-background` is absent from
- * the proxy response forward list (`eventium_v1.py:1305-1312`), so it cannot
+ * the proxy's response forward list, so it cannot
  * reach a `/v1` client even if Apex sets it. **Session continuity on `/v1` is
  * therefore UNVERIFIED**, not declared. The hold-open arm stays because a
  * stream that stops without closing is a real failure mode regardless of who

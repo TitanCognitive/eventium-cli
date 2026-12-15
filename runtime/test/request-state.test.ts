@@ -12,26 +12,26 @@
  *
  * So a client that reattaches without first reading the request's state is
  * guessing between tailing and duplicating. That is the duplicate execution the
- * owner's requirement 4 prohibits, and it is why `ABSENT` maps to
+ * requirement 4 prohibits, and it is why `ABSENT` maps to
  * `would-dispatch-new` rather than to anything that sounds harmless.
  *
  * ## Availability, stated so nobody cites this as working
  *
  * `GET /v1/projects/{p}/sessions/{s}/requests/{r}/events` is **registered in a
  * CANDIDATE route table and NOT reachable today.** The old wording here said
- * "not in `PROXY_ROUTES`"; it IS in that table now (`e0e3162`, `84d0a4f`), and
- * what runs is `13c02c4` / `src-c45dbc465d93`, which lacks the route. The
- * anchor is the deployed SHA, never the route table -- measurement and positive
+ * "not in the proxy route table"; it IS in that table now, and
+ * what runs is an earlier build, which lacks the route. The
+ * anchor is the deployed build, never the route table -- measurement and positive
  * control live in `src/request-state.ts`, in one place.
  *
- * FOURTH SITE OF THIS CORRECTION, and the reason it was nearly missed: my first
- * sweep grepped the PHRASE "not in `PROXY_ROUTES`", which in this file wraps
+ * FOURTH SITE OF THIS CORRECTION, and the reason it was nearly missed: the first
+ * sweep grepped the whole PHRASE, which in this file wrapped
  * across two lines, so a line-oriented search could not match it no matter how
  * many spellings the pattern listed. Grep the one distinctive TOKEN, not the
  * phrase.
  *
- * These vectors are built from the shape Phase 5 read in the handler plus Phase
- * 2's contract fixtures at `84d0a4f`, not from a response anyone has received.
+ * These vectors are built from the shape read in the server's handler plus the
+ * contract fixtures, not from a response anyone has received.
  * Designed, not available.
  */
 
@@ -46,17 +46,17 @@ import {
 
 describe('the known false positive on running, held visible', () => {
   it('records that `running` is not evidence work is in progress', () => {
-    // Phase 5 measured that Apex performs NO startup reconciliation of
+    // Measured: Apex performs NO startup reconciliation of
     // requests. So under execution survival a request orphaned by a broker
     // restart stays non-terminal forever -- PRESENT with no terminal_sequence
     // -- and this classifier reports it as `running`. That is a false positive
-    // in my own output, and the only honest handling available to a client is
+    // in this client's own output, and the only honest handling available to a client is
     // to label it, because the report carries no timestamp and inferring
     // staleness from a sequence that has not advanced would be reading absence
     // as evidence.
     //
     // Pinned as text so the caveat cannot be dropped while the gap is open.
-    // When Phase 5's startup sweep and its distinct error code land, this test
+    // When the server's startup sweep and its distinct error code land, this test
     // is what brings someone back to delete the caveat deliberately rather
     // than leaving a stale warning in a shipped module.
     //
@@ -101,7 +101,7 @@ describe('the schema guarantees, now published as contract', () => {
     // spellings arrive", which asserted the behaviour the contract has since
     // retired -- a test pinning a bug in place.
     //
-    // Phase 2 withdrew `last_event_sequence` as their own invention: the
+    // `last_event_sequence` was withdrawn as a contract-side invention: the
     // model's field is `last_sequence`, the specified discovery route was
     // changed to match rather than given a second spelling, and
     // extra="forbid" means this server CANNOT emit the other name. So the old
@@ -147,7 +147,7 @@ describe('the schema guarantees, now published as contract', () => {
   });
 
   it('records that terminal_sequence can never be 0, so the 0-variant is moot', () => {
-    // Phase 5: the model constrains terminal_sequence to ge=1, so it is null or
+    // Server-side, the model constrains terminal_sequence to ge=1, so it is null or
     // >= 1 and NEVER 0. That rules out the 0-variant of the
     // null-reads-as-present confusion at the schema rather than in this client.
     // The handling stays correct for 0 anyway, because a guarantee I did not
@@ -159,7 +159,7 @@ describe('the schema guarantees, now published as contract', () => {
 
 describe('resume is never a reattach path', () => {
   it('reaches for no resume route anywhere in the reattach modules', () => {
-    // OWNER-STATED FROM MEASUREMENT, relayed by Phase 2 as the most
+    // STATED FROM MEASUREMENT, and the most
     // consequential line in the /v1 contract: POST /v1/projects/{id}/resume
     // CREATES SESSIONS. It does not discover one. So calling it to FIND an
     // execution creates an execution -- the duplicate dispatch the acceptance
@@ -213,8 +213,8 @@ describe('the reattach decision', () => {
     // `would-dispatch-new` strands a live one. So the caller is told.
     expect(reattachDecision(undefined)).toBe('unknown');
     expect(reattachDecision({})).toBe('unknown');
-    // Lowercase is now ACCEPTED, not unknown: Phase 2's CONTRACT fixture
-    // emits `absent|present|terminal` while Phase 5's prose said uppercase.
+    // Lowercase is now ACCEPTED, not unknown: the CONTRACT fixture
+    // emits `absent|present|terminal` while the service's prose said uppercase.
     // Both are taken, because which is right is unsettled and absorbing the
     // difference silently is how a contract disagreement reaches first contact.
     expect(reattachDecision({ state: 'present' })).toBe('tail');
@@ -223,11 +223,11 @@ describe('the reattach decision', () => {
   });
 
   it('reads a NULL terminal_sequence as NOT terminal, on THIS document', () => {
-    // I had this right, changed it, and changed it back. The round trip is the
+    // This was right, was changed, and was changed back. The round trip is the
     // finding, and it was not about this field -- it was about WHICH DOCUMENT
     // a rule belongs to.
     //
-    // Phase 2's notes say ABSENT and NULL mean different things and that the
+    // The contract notes say ABSENT and NULL mean different things and that the
     // field is PRESENT IFF state == terminal. True -- of the DISCOVERY SESSION
     // document's `execution` block. The request-events PAGE document this
     // module parses is the opposite: the same fixture file carries

@@ -1,12 +1,12 @@
 /**
  * How this client treats the durability labels production actually sends.
  *
- * ## Provenance, stated because it is not my measurement
+ * ## Provenance, stated because it is not a measurement made by this suite
  *
- * Phase 2 read the **deployed** `routes.py` at `cdfcbf5` — not their working
- * copy — and reported the table below. This file asserts how THIS CLIENT
+ * The table below was read from the **deployed** server's route table — not
+ * a working copy. This file asserts how THIS CLIENT
  * handles each label. It is not a claim that production emits exactly this;
- * that is their measurement, cited here.
+ * that is a server-side reading, cited here.
  *
  * ```
  * turn_start text_delta tool_use_start
@@ -33,7 +33,7 @@ import { describe, expect, it } from 'vitest';
 
 import { isPresentable, isReplayable, type Durability } from '../src/transport/sequence.js';
 
-/** Phase 2's reading of the deployed `routes.py` at `cdfcbf5`. */
+/** A reading of the deployed server's route table. */
 const DEPLOYED: { event: string; durability: Durability }[] = [
   { event: 'turn_start', durability: 'replayable' },
   { event: 'text_delta', durability: 'replayable' },
@@ -79,7 +79,7 @@ describe('the durability table production sends', () => {
   it('withholds nothing today, because production labels nothing telemetry', () => {
     // The state of the deployed table, asserted so that a future `telemetry`
     // label is a visible change here rather than a silent one in behaviour.
-    // Phase 2 verified no terminal event is labelled telemetry; this records
+    // It was verified that no terminal event is labelled telemetry; this records
     // that none is, at all.
     expect(DEPLOYED.some((row) => row.durability === 'telemetry')).toBe(false);
     expect(DEPLOYED.every((row) => isPresentable(row.durability))).toBe(true);

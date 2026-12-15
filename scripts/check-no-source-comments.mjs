@@ -68,7 +68,7 @@ function die(msg) {
 
 // Resolve the parser from the PUBLISHING PACKAGE, not from this script.
 //
-// This script lives in devtools/scripts/, which has no node_modules of its
+// This script lives in the top-level scripts/, which has no node_modules of its
 // own, so a bare `import('typescript')` resolves against the script's own
 // location and fails -- which the fail-closed path turned into a BLOCK on a
 // clean bundle rather than a false pass, but it blocked every publish.

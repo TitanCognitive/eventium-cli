@@ -2,14 +2,22 @@
  * A dormant guard for the `/v1` execution identity, armed for the day a
  * transport lands.
  *
- * ## The measured contract this protects
+ * ## The contract this protects (read from source, UNMEASURED on the wire)
  *
- * Phase 5 read this out of the Apex handler rather than inferring it, and it
- * decides a client design that cannot be retrofitted:
+ * CORRECTED 2026-12-11 for the service it names. The client does NOT talk to Apex
+ * directly: `exec --remote` POSTs `/v1/chat/stream` to the API backend
+ * (`api.eventium.ai`), which registers it in its proxy route table
+ * and FORWARDS to Apex. So the client's IMMEDIATE contract
+ * is the API's and Apex is the ultimate handler behind the proxy; the property holds
+ * across BOTH. It was read from source, never wire-probed:
  *
  * ```
- * eventium_apex/api/v1.py:304    client_request_id: UUID    <- ChatBody, REQUIRED, no default
- * eventium_apex/api/v1.py:883    request_id = body.client_request_id
+ * API — client's immediate contract (read first-hand from the server):
+ *   client_request_id is validated as a UUID and is required
+ *   it is forwarded to Apex as the request id, unchanged
+ * Apex — ultimate handler (read from the deployed service, independently corroborated):
+ *   client_request_id is REQUIRED on the chat body (no default),
+ *   and is adopted verbatim as the execution id
  * ```
  *
  * 1. **The CLIENT mints it.** Required, no default, no `Field(default_factory)`.
@@ -21,7 +29,7 @@
  *    POST must repeat. **Capturing an id from the first stream event is not an
  *    option** — that event is already keyed by the id we sent.
  * 3. Therefore it must be **persisted BEFORE the POST goes out.** Minting it
- *    after a successful response loses exactly the case the owner's
+ *    after a successful response loses exactly the case
  *    requirement 2 is about: the client dying between send and first event.
  *
  * And the failure mode if this is got wrong is silent. An unknown
@@ -130,6 +138,36 @@ const KNOWN_V1_MENTIONS: {
    * assertion below refuses a POST without it.
    */
   createsNothing?: true;
+  /**
+   * Required for a CREATING POST, and only for one. Mutually exclusive with
+   * `createsNothing`.
+   *
+   * `createsNothing` is safe BY METHOD. This is safe BY IDENTITY: the POST may
+   * create, and what makes it acceptable is that the execution id is minted and
+   * PERSISTED before it is sent, so a client that dies between send and first
+   * event can reattach rather than dispatch a second run.
+   *
+   * UNLIKE `createsNothing`, this is NOT taken on its word. The assertion below
+   * verifies, inside `identityCallSite`, that `persistExecutionId` is called and
+   * that its call precedes `sendSymbol`. A declaration without the seam still
+   * fails — otherwise this field would be a switch for turning the guard off.
+   */
+  createsWithDurableIdentity?: true;
+  /** For a creating POST: the file where the id is minted, persisted and sent. */
+  identityCallSite?: string;
+  /** For a creating POST: the symbol that performs the send, so order is checkable. */
+  sendSymbol?: string;
+  /** For a creating POST: the client-minted UUID that makes a retry idempotent. */
+  identityField?: 'client_request_id' | 'client_allocation_id';
+  /**
+   * A creating POST that is NOT retry-safe: it creates a new entity on each
+   * attempt. Reads as a CAUTION, not a clearance — a reviewer seeing it should
+   * ask "is that acceptable here?", which is the forcing function. Accepted only
+   * where the blast radius is bounded and the `why` says so (a duplicate session
+   * or project is user-visible and cheap; a duplicate EXECUTION is the hazard
+   * this guard centres on). Mutually exclusive with the other two statements.
+   */
+  createsOnRetry?: true;
   why: string;
 }[] = [
   {
@@ -159,7 +197,7 @@ const KNOWN_V1_MENTIONS: {
     createsNothing: true,
     why:
       'explicit cancellation: the ONE write this client makes on /v1, and a user ' +
-      'stopping their own work. Deployed in 13c02c4. `_bound_request` is ' +
+      'stopping their own work. Deployed. The server-side request binding is ' +
       'lookup-plus-authorize, so a caller can only cancel an execution they hold. ' +
       'It creates nothing: there is no create-if-absent path on a cancel, which is ' +
       'why a POST is acceptable here and would not be on a discovery read.',
@@ -170,8 +208,8 @@ const KNOWN_V1_MENTIONS: {
     // PROSE, not a path this module issues. It quotes the route in a
     // user-facing message so a developer told "all three ids are required"
     // can see why; the request itself is made by request-recovery.ts, whose
-    // entry carries the contract reasoning and the GET guarantee. I first
-    // declared this `isPath: true, method: GET` and the guard rejected it --
+    // entry carries the contract reasoning and the GET guarantee. This was first
+    // declared `isPath: true, method: GET` and the guard rejected it --
     // correctly, because a GET-path module must contain the verb and this one
     // issues nothing.
     isPath: false,
@@ -184,8 +222,8 @@ const KNOWN_V1_MENTIONS: {
     isPath: true,
     method: 'GET',
     why:
-      'requirement 1, reattach to one exact execution. The handler at ' +
-      'f3c9cab:eventium_apex/api/v1.py (exact_request_events) states the property in ' +
+      'requirement 1, reattach to one exact execution. The service handler ' +
+      'for the request-events read states the property in ' +
       'its own docstring -- "Return one exact request persisted sequence without ' +
       'redispatching it" -- and the GET is what guarantees it: no create-if-absent ' +
       'semantics, so it cannot dispatch even when the request id is wrong. The POST ' +
@@ -200,7 +238,7 @@ const KNOWN_V1_MENTIONS: {
     method: 'GET',
     why:
       'approval recovery: a read of what is waiting on a human for one session. ' +
-      'Deployed in 13c02c4. The sibling POST /approvals/{id}/decision is an ' +
+      'Deployed. The sibling POST /approvals/{id}/decision is an ' +
       'authorization write behind an interactive-authority gate and is deliberately ' +
       'NOT implemented here -- reading what is pending is the recovery half of the ' +
       'requirement; deciding is a separate operation with its own authority.',
@@ -216,6 +254,58 @@ const KNOWN_V1_MENTIONS: {
     path: '/v1/',
     isPath: false,
     why: 'PROSE in a user-facing advice string, not a path',
+  },
+  {
+    file: 'remote-turn.ts',
+    path: '/v1/chat/stream',
+    isPath: true,
+    method: 'POST',
+    createsWithDurableIdentity: true,
+    identityCallSite: 'exec-remote.ts',
+    sendSymbol: 'startRemoteExecution',
+    identityField: 'client_request_id',
+    why:
+      'the remote execution transport. This POST CREATES, so it is not safe by ' +
+      'method. It is safe because the execution id is minted and persisted before ' +
+      'dispatch: Apex requires client_request_id (bare UUID, no default) ' +
+      'and adopts it verbatim, so the id this client mints IS the ' +
+      'execution identity. An unknown id makes a reconnect POST dispatch a fresh ' +
+      'execution rather than tail, which fails silently as a duplicate ' +
+      'run -- so persistence must precede the send, not follow the response.',
+  },
+  {
+    file: 'remote-session.ts',
+    path: '/v1/projects',
+    isPath: true,
+    method: 'GET',
+    why: 'project listing: read-only, dispatches nothing. Safe by method.',
+  },
+  {
+    file: 'remote-session.ts',
+    path: '/v1/sessions',
+    isPath: true,
+    method: 'POST',
+    createsOnRetry: true,
+    why:
+      'session creation. session_id is SERVER-generated ' +
+      'and the body carries no client identity, so a RETRY CREATES A SECOND SESSION. ' +
+      'Accepted because the blast radius is a duplicate session -- user-visible, cheap, ' +
+      'and not a duplicate EXECUTION, which is the hazard this guard centres on. The ' +
+      'idempotent path exists at PUT /v1/projects/{id}/sessions/{id} (client_allocation_id, ' +
+      'canonical_git capability) and is a different surface this client does not use.',
+  },
+  {
+    file: 'remote-session.ts',
+    path: '/v1/projects',
+    isPath: true,
+    method: 'POST',
+    createsOnRetry: true,
+    why:
+      'project creation. project_id is OPTIONAL and ' +
+      'client-suppliable, so this COULD be client-identified -- it is not today, and a ' +
+      'retry creates a second project. Same bounded blast radius. Supplying project_id ' +
+      'would need persistence across a crash to mean anything, which is the durable-handle ' +
+      'machinery for a much weaker hazard; deliberately not done.',
   },
 ];
 
@@ -255,11 +345,23 @@ describe('the /v1 execution identity guard', () => {
   });
 
   it('strips comments, so prose about /v1 is not read as an implementation', () => {
-    // Not vacuous: several modules discuss these paths in detail, and this very
-    // file quotes the handler. If comments were scanned, the guard would report
-    // dozens of phantom /v1 usages and could never fire meaningfully.
-    const discussing = sources().filter(({ code }) => code.includes('/v1/chat'));
-    expect(discussing, 'no CODE references a /v1 chat path yet').toEqual([]);
+    // The comment-stripping property is still load-bearing and still tested --
+    // but the ANTECEDENT has changed: a /v1 chat path now exists in code, so
+    // asserting its absence would assert a falsehood. What replaces it is
+    // stronger: the chat path may appear ONLY in a file whose known entry
+    // declares createsWithDurableIdentity.
+    const chatFiles = sources()
+      .filter(({ code }) => code.includes('/v1/chat'))
+      .map(({ file }) => path.basename(file));
+    const permitted = new Set(
+      KNOWN_V1_MENTIONS.filter((k) => k.createsWithDurableIdentity).map((k) => k.file),
+    );
+    expect(permitted.size, 'a /v1 chat path exists, so exactly one entry must own it')
+      .toBeGreaterThan(0);
+    expect(
+      [...new Set(chatFiles)].filter((f) => !permitted.has(f)),
+      'a /v1 chat path appeared in a file that does not declare a durable execution identity',
+    ).toEqual([]);
   });
 
   it('finds NO /v1 path outside the known read-only set', () => {
@@ -285,10 +387,10 @@ describe('the /v1 execution identity guard', () => {
   });
 
   it('records EXACTLY where client_request_id appears, which is not nowhere', () => {
-    // CORRECTED, and the correction matters because I had reported the looser
-    // claim to two peers and one of them published it.
+    // CORRECTED, and the correction matters because the looser
+    // claim had already been repeated elsewhere.
     //
-    // I said "10 occurrences, EVERY ONE a comment". Measured properly: **11**
+    // The earlier claim was "10 occurrences, EVERY ONE a comment". Measured properly: **11**
     // occurrences, of which **9** are comments and **2** are in code -- both
     // fragments of a single error-message string in `execution-view.ts`, which
     // NAMES the field to explain why a handle needs it.
@@ -311,29 +413,56 @@ describe('the /v1 execution identity guard', () => {
       // execution back, while re-posting the same client_request_id would
       // DISPATCH one. Naming it is the point of the sentence.
       //
-      // I first added `reattach.ts` here, assuming the command that owns the
+      // `reattach.ts` was first added here, on the assumption that the command that owns the
       // feature was the file naming the field. Measured: the command mentions
       // it only in a COMMENT, which this scan strips, and the occurrence is
-      // in `help.ts`. The owner of a feature is not automatically the file
+      // in `help.ts`. The module that owns a feature is not automatically the file
       // that trips a scan about it.
       'help.ts',
+      // ADDED with the transport. UNLIKE the three above, this one is a WIRE
+      // use, not a diagnostic: remote-turn.ts sends `client_request_id:` as the
+      // POST body. Permitted because a KNOWN_V1_MENTIONS entry declares
+      // createsWithDurableIdentity for this file, and Edit D verifies that
+      // declaration against a real persist-before-send seam. The permission is
+      // earned by the same check, not granted by this list.
+      'remote-turn.ts',
     ]);
 
-    // THE PROPERTY, checked PER FILE: the name may appear in a diagnostic and
-    // never as a wire field. An object key or a property access is what would
-    // mean an implementation had arrived.
+    // THE PROPERTY, checked PER FILE and now TWO-SIDED.
     //
-    // Read with STRING CONTENTS STRIPPED, because these messages contain
-    // `client_request_id: ` with a colon, and scanning raw code reported a wire
-    // field that does not exist.
+    // Diagnostic files: the name may appear in a message and never as a wire
+    // field. Unchanged, and still the default.
+    //
+    // The declared transport: the wire field is REQUIRED. A file that claims
+    // createsWithDurableIdentity and does not carry it is not the transport,
+    // and an exemption that only switches the check OFF would let a stale
+    // entry sit there forever asserting nothing.
+    //
+    // Keyed on `entry.file` -- where the PATH LITERAL and the wire field live
+    // (remote-turn.ts) -- NOT on `identityCallSite`, which names where the
+    // ORDERING is checkable (exec-remote.ts). They are deliberately different
+    // files and conflating them silently inverts both assertions.
+    const wirePermitted = new Set(
+      KNOWN_V1_MENTIONS.filter((k) => k.createsWithDurableIdentity).map((k) => k.file),
+    );
+    expect(wirePermitted.size, 'this split is vacuous with no transport declared')
+      .toBeGreaterThan(0);
     for (const entry of inCode) {
       const name = path.basename(entry.file);
       const bare = stripStringsAndComments(entry.code);
-      expect(bare, name).not.toMatch(/client_request_id\s*:/);
-      expect(bare, name).not.toMatch(/\.client_request_id/);
-      expect(bare, name).not.toMatch(/\[['"`]client_request_id['"`]\]/);
-      // Positive control PER FILE: the string is there before stripping, so
-      // each check is a reading rather than an empty scan.
+      const isWire =
+        /client_request_id\s*:/.test(bare) ||
+        /\.client_request_id/.test(bare) ||
+        /\[['"`]client_request_id['"`]\]/.test(bare);
+      if (wirePermitted.has(name)) {
+        expect(isWire, `${name} declares createsWithDurableIdentity but sends no wire field`)
+          .toBe(true);
+      } else {
+        expect(isWire, `${name} uses client_request_id as a WIRE FIELD without declaring it`)
+          .toBe(false);
+      }
+      // Positive control PER FILE, unchanged: the string is there before
+      // stripping, so each branch is a reading rather than an empty scan.
       expect(entry.code, name).toContain('client_request_id');
     }
   });
@@ -374,10 +503,53 @@ describe('the /v1 execution identity guard', () => {
     expect(persists, 'the execution id must be persisted BEFORE the POST').toBe(true);
   });
 
+  it('verifies a durable-identity POST rather than taking its word', () => {
+    const creating = KNOWN_V1_MENTIONS.filter((k) => k.createsWithDurableIdentity);
+    // Guard the guard: with none declared this would pass vacuously.
+    expect(creating.length, 'this check is vacuous with no creating POST declared')
+      .toBeGreaterThan(0);
+    for (const entry of creating) {
+      expect(entry.createsNothing, `${entry.path}: the two safety claims are exclusive`)
+        .toBeUndefined();
+      expect(entry.identityCallSite, `${entry.path} must name its call site`).toBeTruthy();
+      expect(entry.sendSymbol, `${entry.path} must name its send symbol`).toBeTruthy();
+      // Persist-before-send is required only for the EXECUTION identity. Other
+      // client-minted ids are reused across retries (claims), not durable
+      // reattach handles, so they get the exclusivity + field checks above but
+      // not the ordering one below.
+      if (entry.identityField !== 'client_request_id') continue;
+      const site = sources().find(
+        ({ file }) => path.basename(file) === entry.identityCallSite,
+      );
+      expect(site, `${entry.identityCallSite} not found`).toBeTruthy();
+      const code = site!.code;
+      // Match the CALL, not the import. `sources()` strips comments but NOT
+      // imports, so a bare indexOf('persistExecutionId') resolves to the
+      // IMPORT -- which made the original form compare import order and pass
+      // the very mutation it exists to catch: moving the call does not move the
+      // import. The OPEN PAREN is what selects a call site, and `\s*` tolerates
+      // `fn (` surviving a formatter. Do not "simplify" either away.
+      const callOf = (symbol: string): number =>
+        code.search(new RegExp(symbol.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*\\('));
+      const persistAt = callOf('persistExecutionId');
+      const sendAt = callOf(entry.sendSymbol!);
+      expect(persistAt, 'persistExecutionId must be CALLED, not merely imported')
+        .toBeGreaterThan(-1);
+      expect(sendAt, `${entry.sendSymbol} must be CALLED at the call site`)
+        .toBeGreaterThan(-1);
+      // The whole point: persisted BEFORE sent. Comments are already stripped,
+      // so this is an ordering of code, not of prose.
+      expect(
+        persistAt,
+        'the execution id must be persisted BEFORE the POST, not after the response',
+      ).toBeLessThan(sendAt);
+    }
+  });
+
   it('warns against deriving reconnect position from a clock', () => {
-    // Phase 5: the position is `Last-Event-ID` against a per-request monotonic
+    // Server contract: the position is `Last-Event-ID` against a per-request monotonic
     // SEQUENCE assigned by the server, and sequence 1 is always
-    // `request.accepted`. Not a timestamp -- this host's wall clock was
+    // `request.accepted`. Not a timestamp -- a development host's wall clock was
     // measured stepping BACKWARD 42.7s inside one 75-second window, so a
     // clock-derived position would silently rewind.
     //
@@ -395,22 +567,17 @@ describe('the /v1 execution identity guard', () => {
 /**
  * CREATE-IF-ABSENT SEMANTICS ON A POST, and why this is a method rule.
  *
- * I endorsed a framing that was wrong and worth recording as such. I called the
- * reconnect hazard "a property of the ID rather than of the resume route" --
- * Phase 2 had written it, retracted it, and Phase 5 caught it. Verified here
- * independently at `b8a32cc:eventium_apex/api/v1.py:698`:
+ * An earlier framing was wrong and is worth recording as such. It called the
+ * reconnect hazard "a property of the ID rather than of the resume route".
+ * That framing was retracted, and the retraction was verified
+ * independently against the service's `POST /v1/projects/{project_id}/resume`
+ * handler, which takes only the project id and creates a session.
  *
- * ```py
- * @router.post("/projects/{project_id}/resume")
- * async def resume_project(project_id: UUID, request: Request, principal: Authenticated):
- *     session = await registry(request).create_session(principal, project_id)
- * ```
- *
- * **`resume` takes no id at all** and calls `create_session` unconditionally --
+ * **`resume` takes no id at all** and creates a session unconditionally --
  * zero `request_id` mentions in the handler body, against five elsewhere in the
- * file, so the grep was sound.
+ * same source file, so the search was sound.
  *
- * Why my wording was dangerous rather than merely imprecise: if the hazard is a
+ * Why that wording was dangerous rather than merely imprecise: if the hazard is a
  * property of an id, a reader checks `resume` for an id, finds none, and
  * concludes **the hazard does not apply** -- when `resume` is the WORSE case,
  * because it always creates.
@@ -451,15 +618,26 @@ describe('safe by METHOD, not by discipline', () => {
     // forcing function: a developer adding a POST has to answer the question
     // rather than inherit a default.
     for (const entry of KNOWN_V1_MENTIONS.filter((e) => e.isPath && e.method === 'POST')) {
-      expect(
+      // A POST must arrive with exactly ONE explicit safety statement: safe BY
+      // METHOD (createsNothing), safe BY IDENTITY (createsWithDurableIdentity, a
+      // required client-minted UUID makes a retry idempotent), or the caution
+      // createsOnRetry (not retry-safe, bounded blast radius stated in `why`).
+      // Neither is the default and more than one is incoherent.
+      const claims = [
         entry.createsNothing,
-        `${entry.path} is a POST and must declare createsNothing with a reason`,
-      ).toBe(true);
-      // And the reason must actually address creation, not just be long.
-      expect(
-        /creates nothing|create-if-absent|no create/i.test(entry.why),
-        `${entry.path}'s reason must say why it creates nothing`,
-      ).toBe(true);
+        entry.createsWithDurableIdentity,
+        entry.createsOnRetry,
+      ].filter(Boolean).length;
+      expect(claims, `${entry.path} must declare exactly ONE POST safety statement`).toBe(1);
+      if (entry.createsWithDurableIdentity) {
+        expect(entry.identityField, `${entry.path} must name its identity field`).toBeTruthy();
+      } else if (entry.createsNothing) {
+        // createsNothing: the reason must actually address creation, not just be long.
+        expect(
+          /creates nothing|create-if-absent|no create/i.test(entry.why),
+          `${entry.path}'s reason must say why it creates nothing`,
+        ).toBe(true);
+      }
     }
   });
 
@@ -514,6 +692,45 @@ describe('safe by METHOD, not by discipline', () => {
         /^because it is called|^the name says/i.test(entry.why),
         'a reason may not be the route name',
       ).toBe(false);
+    }
+  });
+
+  it('notices an HTTP METHOD a file uses but no entry declares', () => {
+    // The path filter in 'finds NO /v1 path' is METHOD-BLIND: it matches on
+    // file+path prefix, so remote-session.ts's GET /v1/projects entry also
+    // filters its POST /v1/projects literal -- they are the same string. A lone
+    // GET entry would therefore hide a create-POST completely.
+    //
+    // A method cannot be recovered per-literal: v1Mentions() is a string scan
+    // returning {path, file}. A proximity heuristic looking for 'POST' near the
+    // literal would mis-associate silently, which is worse than this hole in a
+    // guard whose value is that it cannot pass vacuously.
+    //
+    // So this is checked at FILE level and is deliberately coarse: a file whose
+    // entries declare only GET, that contains a POST method literal, fires.
+    // It cannot tell WHICH path the POST belongs to -- and it cannot miss the
+    // arrival of a method nobody declared.
+    const files = [...new Set(KNOWN_V1_MENTIONS.filter((k) => k.isPath).map((k) => k.file))];
+    expect(files.length, 'vacuous with no known path entries').toBeGreaterThan(0);
+    for (const name of files) {
+      const src = sources().find(({ file }) => path.basename(file) === name);
+      if (!src) continue;
+      const bare = stripStringsAndComments(src.code);
+      const declared = new Set(
+        KNOWN_V1_MENTIONS.filter((k) => k.file === name && k.method).map((k) => k.method!),
+      );
+      for (const verb of ['GET', 'POST'] as const) {
+        // Method literals survive string-stripping only as object keys/values
+        // written bare; check the raw code for the quoted verb instead.
+        const uses =
+          new RegExp(`['"\`]${verb}['"\`]`).test(src.code) || new RegExp(`\\b${verb}\\b`).test(bare);
+        if (uses) {
+          expect(
+            declared.has(verb),
+            `${name} uses ${verb} but no KNOWN_V1_MENTIONS entry declares it`,
+          ).toBe(true);
+        }
+      }
     }
   });
 });

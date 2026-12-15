@@ -12,7 +12,7 @@
  *
  * ## EVIDENCE BOUNDARY
  *
- * Implemented against the source contract at `f3c9cab` and exercised against
+ * Implemented against the service's source contract and exercised against
  * controlled fixtures. **No response from this route has been observed**: the
  * Atlas entitlement gate refuses every `/v1` surface for this credential. The
  * command is complete and unexercised against a live server, and those are
@@ -32,6 +32,7 @@ import { describeRecovery, parseHandle, recoverRequest } from '@eventium/agent-r
 import { flagBoolean, flagNumber, flagString, type ParsedArgs } from '../args.js';
 import type { Context } from '../context.js';
 import { requireApiKey } from '../context.js';
+import { latestExecution } from '../execution-store.js';
 
 export async function runReattach(context: Context, args: ParsedArgs): Promise<number> {
   const { style, write } = context;
@@ -52,6 +53,23 @@ export async function runReattach(context: Context, args: ParsedArgs): Promise<n
     sessionId = sessionId ?? parsed.handle.sessionId;
     requestId = requestId ?? parsed.handle.clientRequestId;
     projectId = projectId ?? parsed.handle.projectId;
+  }
+
+  // No ids given anywhere — fall back to the most recent remote execution this
+  // machine persisted before dispatch. A crash between the POST and the first
+  // event leaves exactly that handle, so `eventium reattach` with no arguments
+  // recovers it rather than needing the id copied from output that may never
+  // have printed. Explicit flags and --handle still win; this only fills gaps.
+  if (
+    (sessionId === undefined || sessionId.trim() === '') &&
+    (requestId === undefined || requestId.trim() === '')
+  ) {
+    const latest = await latestExecution();
+    if (latest) {
+      sessionId = sessionId ?? latest.sessionId;
+      requestId = requestId ?? latest.clientRequestId;
+      projectId = projectId ?? latest.projectId;
+    }
   }
 
   // A project is required by the route and is the field a handle may not

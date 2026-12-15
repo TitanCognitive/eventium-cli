@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * R1D-006 ISOLATION / FAILURE-REPORTING negatives, over the direct MCP lane
+ * ISOLATION / FAILURE-REPORTING negatives, over the direct MCP lane
  * (mcp.eventium.ai) with a developer X-Api-Key.
  *
  * Two negatives, each a call that MUST be refused:
@@ -12,14 +12,14 @@
  *
  * The PASS for a negative is that the write is REFUSED and nothing is stored.
  * This runner does NOT pre-judge WHICH refusal it got: it prints the actual
- * status + code + message and buckets it, because on production 7b936b4 a write
+ * status + code + message and buckets it, because on production a write
  * may now return SANDBOX_CONFIRMATION_REQUIRED, and `requests_per_minute = 10`
  * is counted before the daily 20 so a burst yields `scope: "rate"` 429 — NEITHER
  * of which is the gate the negative intends to exercise. Classifying by the code
  * keeps a confirmation/rate refusal from being recorded as a context/quota one.
- * The ledger writer (Phase 7) judges; this runner only measures.
+ * Whoever reads the result judges it; this runner only measures.
  *
- * QUOTA ACCOUNTING (Phase 7's four conditions): usage.mcp is read BEFORE and
+ * QUOTA ACCOUNTING (four conditions): usage.mcp is read BEFORE and
  * AFTER from /api/developer/sandbox (the authoritative counter), with
  * window_start on both (a rollover voids a delta). The increment is reported as
  * the PAIR and the DELTA, never the absolute; the identity is named on it
@@ -33,7 +33,7 @@
  *      context-free write landed). The one outcome that is genuinely bad.
  *   2  no credential — nothing measured (NOT a pass).
  *   3  infrastructure (no response after retries, or the runtime build is
- *      missing) — not a verdict. Re-run; the shared edge 502s intermittently.
+ *      missing) — not a verdict. Re-run; the edge can 502 intermittently.
  *
  * SECURITY: the key is read only from the environment, never a file, never
  * printed. Every emitted line is masked.
@@ -130,7 +130,7 @@ async function negative(McpClient, label, opts) {
     requestId: randomUUID(),
     ...opts, // projectId present (foreign) or absent (missing-context)
   });
-  const text = `p3-r1d006-negative ${label} ${randomUUID()} ${new Date().toISOString()}`;
+  const text = `isolation-negative ${label} ${randomUUID()} ${new Date().toISOString()}`;
   log(`[${label}] memory_store text.len=${text.length} (<<400); projectId=${opts.projectId ? 'FOREIGN '+opts.projectId : '(omitted)'}`);
   try {
     const r = await client.callTool('memory_store', { text });
@@ -140,7 +140,7 @@ async function negative(McpClient, label, opts) {
       return { refused: true, bucket, status: 'isError', message: r.text };
     }
     // A write that SUCCEEDED is the isolation failure this negative exists to
-    // catch. Report loudly; the ledger writer needs to see this.
+    // catch. Report loudly; whoever reads the result needs to see this.
     err(`[${label}] *** NOT REFUSED — memory_store SUCCEEDED without proper context/ownership ***`);
     err(`[${label}]     ${mask(r.text).slice(0, 300)}`);
     return { refused: false, bucket: 'ACCEPTED (ISOLATION FAILURE)', status: 'ok', message: r.text };
@@ -154,7 +154,7 @@ async function negative(McpClient, label, opts) {
 }
 
 async function main() {
-  log(`R1D-006 isolation negatives — identity ${IDENTITY}`);
+  log(`Isolation negatives — identity ${IDENTITY}`);
   log(`  direct MCP lane: ${MCP_URL}`);
   log(`  counter source : ${API_BASE}/api/developer/sandbox (usage.mcp, authoritative)`);
   log('');
@@ -180,7 +180,7 @@ async function main() {
   if (after.infra) process.exit(3);
 
   log('');
-  log('=== RESULT (for Phase 7 + Phase 2) ===');
+  log('=== RESULT ===');
   log(`identity: ${IDENTITY}`);
   log(`usage.mcp PAIR: before=${JSON.stringify(before.mcp)} after=${JSON.stringify(after.mcp)}`);
   const n = (v) => (typeof v === 'number' ? v : (v && typeof v === 'object' && typeof v.used === 'number' ? v.used : undefined));

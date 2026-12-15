@@ -2,10 +2,10 @@
  * Error taxonomy and transient-error classification.
  *
  * The distinction between transient and permanent is load-bearing on this
- * platform: the shared edge proxy is CPU-starved and returns intermittent 502s,
+ * platform: a shared edge proxy can return intermittent 502s,
  * so one failed probe is not a verdict about a service. Equally, a 401 is not a
  * transient condition and must not be retried into a lockout, and exhausted
- * provider credits are an owner action, not something to retry forever.
+ * provider credits need the account holder to act; retrying forever fixes nothing.
  */
 
 export class EventiumRuntimeError extends Error {
@@ -174,12 +174,12 @@ export type ErrorDialect = 'eventium.error.v1' | 'flat' | 'framework' | 'opaque'
  * three causes applied — today's deployed build answers
  * `403 {"error": "Atlas access required"}` with no `reason` at all. A client
  * restricted to server-emitted reasons therefore has nothing to say about the
- * refusal the owner actually hit.
+ * refusal a developer actually hits.
  *
- * So this exists, and it is DECLARED rather than merely present. Phase 7
- * found that the advice-coverage test asserts only one direction — every
+ * So this exists, and it is DECLARED rather than merely present. The
+ * advice-coverage test used to assert only one direction — every
  * runtime reason code has advice — so an advice key the server never emits
- * passes silently, and their row had recorded the criterion as checked in
+ * passed silently, although the criterion had been recorded as checked in
  * both directions. `advice-vocabulary.test.ts` closes the missing direction
  * against this list, which turns the synthesis into a reviewed decision
  * instead of an exception nothing measures.
@@ -193,10 +193,10 @@ export const ATLAS_ENTITLEMENT_UNSPECIFIED = 'ATLAS_ENTITLEMENT_UNSPECIFIED';
 export const CLIENT_SYNTHESISED_CODES: readonly string[] = [ATLAS_ENTITLEMENT_UNSPECIFIED];
 
 export const AUTHORIZATION_REASON_CODES: Readonly<Record<string, string>> = {
-  // Atlas entitlement, from `_enforce_paid_key_limits`. Landing with Phase 1's
-  // 745e367: the gate previously returned a bare
-  // `{"error": "Atlas access required"}` whose `except Exception: return False`
-  // collapsed three situations into one answer -- and `.single()` raised on
+  // Atlas entitlement, from the server's paid-key limit check. On older
+  // server builds the gate returned a bare
+  // `{"error": "Atlas access required"}` that
+  // collapsed three situations into one answer -- a lookup that raised on
   // ZERO ROWS as well as on failure, so the likeliest genuine cause shared a
   // code path with a database timeout.
   //
@@ -208,11 +208,11 @@ export const AUTHORIZATION_REASON_CODES: Readonly<Record<string, string>> = {
 
   capability_not_in_key_scopes: 'KEY_SCOPE_INSUFFICIENT',
 
-  // These two were one code, and collapsing them cost me a false report to
-  // two other sessions.
+  // These two were one code, and collapsing them produced a false report.
   //
-  // They come from different branches of `api_key_operation_decision`, behind
-  // different flags, and they say different things to a developer:
+  // They come from different branches of the server's API-key operation
+  // decision, behind different flags, and they say different things to a
+  // developer:
   //
   //   outside_published_contract  the route classifies as administrative or
   //                               internal. No key is an integration route
@@ -222,9 +222,9 @@ export const AUTHORIZATION_REASON_CODES: Readonly<Record<string, string>> = {
   //                               needed. Gated by the STRICT flag, a later
   //                               stage.
   //
-  // I read the first name, saw my operations were absent from the published
-  // set, and reported that they would break at the earlier stage. They are in
-  // the second branch. Nothing failed, because the advice text I had written
+  // Reading the first name for operations absent from the published set
+  // predicts that they break at the earlier stage. They are in
+  // the second branch. Nothing failed, because the advice text
   // was defensible for both — which is how a collapsed distinction survives:
   // it is only wrong about something no test asked.
   //
@@ -297,8 +297,8 @@ export interface NormaliseErrorInput {
 /**
  * Turn any gateway failure into one {@link EventiumRuntimeError}.
  *
- * Mirrors `normaliseError()` in `backend/shared_site/console-api.js`, read
- * from that file rather than reimplemented from a description, so the CLI and
+ * Mirrors the error normalisation in the Developer Console's API client, read
+ * from that implementation rather than reimplemented from a description, so the CLI and
  * the Developer Console read the same service the same way.
  */
 export function normaliseGatewayError(input: NormaliseErrorInput): EventiumRuntimeError {
@@ -412,7 +412,7 @@ export function normaliseGatewayError(input: NormaliseErrorInput): EventiumRunti
     // own; the VS Code extension keys on the CODE, so it showed the raw
     // sentence with no advice and no remedy action.
     //
-    // That is the owner's acceptance finding exactly — a 403 with no
+    // That is the reported acceptance finding exactly — a 403 with no
     // actionable remedy — still present in the extension while the CLI had
     // been fixed. A client-side fallback belongs here rather than in either
     // product, so both get it from one place.
@@ -420,7 +420,7 @@ export function normaliseGatewayError(input: NormaliseErrorInput): EventiumRunti
     // Retryability is deliberately left to the status-based inference instead
     // of being pinned in PERMANENT_CODES. A 403 infers permanent, which is
     // right for both live lanes. Pinning it would also be wrong for one case
-    // this code cannot rule out: before Phase 1's 745e367 all three Atlas
+    // this code cannot rule out: on older server builds all three Atlas
     // causes collapsed into one 403, including the failed LOOKUP that is
     // genuinely retryable. On any current build that case answers 503 and so
     // never reaches here, but the advice says so rather than asserting an
@@ -482,8 +482,8 @@ export function normaliseGatewayError(input: NormaliseErrorInput): EventiumRunti
     // a property of the server, nothing tested it, and every later reader
     // took it as settled.
     //
-    // Measured by Phase 1 at `12c4142` and on API-PROD. `_webhooks_unavailable()`
-    // answers:
+    // Measured against the server implementation and in production. The
+    // webhooks-unavailable helper answers:
     //
     //   503 {"error": "<string>", "code": "WEBHOOKS_DISABLED",
     //        "detail": "...not transient: the backing tables are not present...",
@@ -495,12 +495,12 @@ export function normaliseGatewayError(input: NormaliseErrorInput): EventiumRunti
     // The server said `false`; this runtime reported **`retryable: true`**,
     // and `retryableStated: false` claimed the server had said nothing when it
     // had said the opposite. Six published webhook operations route through
-    // that helper and `WEBHOOKS_ENABLED` is false on API-PROD, so the path is
+    // that helper and webhooks are disabled in production, so the path is
     // live.
     //
     // It failed OPEN, toward retry, on an endpoint whose own `detail` says
-    // retrying never helps, against an edge proxy that is already CPU-starved
-    // and throwing intermittent 502s. And it is acted upon, not merely
+    // retrying never helps, against an edge proxy that can already be
+    // returning intermittent 502s. And it is acted upon, not merely
     // reported: `isRetryable()` reads this field and the turn loop retries on
     // it.
     //
@@ -553,7 +553,7 @@ export function normaliseGatewayError(input: NormaliseErrorInput): EventiumRunti
       //
       // This branch dropped every other top-level field, and the daily-budget
       // 429 puts the actionable facts exactly there. Measured live on
-      // 2026-11-27 against `src-0e8f092d07a2`, while the account's allowance
+      // 2026-11-27 against the deployed build, while the account's allowance
       // was genuinely spent:
       //
       //   {"accounting":"account","day":"2026-11-27",
@@ -656,7 +656,7 @@ export const RETRYABLE_STATUSES: readonly number[] = [408, 425, 429, 500, 502, 5
  * Error codes that arrive with a retryable *status* but are in fact permanent.
  *
  * `PROVIDER_CREDITS_EXHAUSTED` comes back 503 because the provider is
- * unreachable, but retrying cannot fix it — funding it is an owner-exclusive
+ * unreachable, but retrying cannot fix it — funding it is an account-holder
  * action. Treating it as transient would spin forever and report a provider
  * outage instead of the real blocker.
  */
@@ -676,7 +676,7 @@ export const PERMANENT_CODES: readonly string[] = [
 ];
 
 /**
- * Apex's closed `ErrorCode` enum, from `eventium_apex/contracts/models.py`.
+ * Apex's closed `ErrorCode` enum, from the service's contract models.
  *
  * Read from the source rather than transcribed from a description, so the
  * client recognises the same 19 values the service can actually emit.
@@ -742,7 +742,7 @@ export const APEX_RETRYABILITY: Readonly<Record<string, boolean>> = {
   // so retrying is pointless and a client resending history unboundedly is the
   // thing to go and look at.
   //
-  // R1X-089: this comment previously tied that size to what models can accept.
+  // This comment previously tied that size to what models can accept.
   // Neither operand of that comparison exists in this client -- there is no byte
   // ceiling constant here, and context windows arrive on the server's model
   // descriptor -- so the relation was unguardable and is not restated. Corrected
@@ -751,12 +751,12 @@ export const APEX_RETRYABILITY: Readonly<Record<string, boolean>> = {
   TURN_TOO_LARGE: false,
 
   // A demonstrably transient upstream fault, narrowly classified by the
-  // gateway: only 502/503/504 from postgrest or httpx. Retry.
+  // gateway: only 502/503/504 from its own upstream dependencies. Retry.
   SANDBOX_DEPENDENCY_UNAVAILABLE: true,
 
   // 502 would infer RETRYABLE and be wrong. A step that failed on its merits
-  // fails again, and Phase 2 was explicit that this must not be retried on a
-  // loop. This is the entry the status cannot supply.
+  // fails again, and the gateway contract is explicit that this must not be
+  // retried on a loop. This is the entry the status cannot supply.
   SANDBOX_STEP_FAILED: false,
 
   // Deliberately absent, with reasons, because absence here is a decision:
@@ -774,8 +774,7 @@ export const APEX_RETRYABILITY: Readonly<Record<string, boolean>> = {
  *
  * ## Why this list is separate, and why neither existing table would do
  *
- * `IDEMPOTENCY_KEY_REUSED` is raised by the gateway
- * (`backend/dev_agent/routes.py`), not by Apex, so putting it in
+ * `IDEMPOTENCY_KEY_REUSED` is raised by the gateway, not by Apex, so putting it in
  * `APEX_ERROR_CODES` would misattribute which service's vocabulary it belongs
  * to. And `APEX_RETRYABILITY` states its own admission rule — only entries
  * that DIFFER from the status inference belong there — and a 409 already
@@ -808,7 +807,7 @@ export const GATEWAY_ERROR_CODES: readonly string[] = [
  * command happened to make the request, and the half that dropped the remedy
  * left the developer an accurate dead end.
  *
- * Phase 1 observed the same shape ACROSS clients — two independent readers of
+ * The same shape was observed ACROSS clients — two independent readers of
  * one envelope contract, one divergence in the first place anybody looked.
  * This is that, one level in, and it is cheaper to converge than to compare.
  *
@@ -816,7 +815,7 @@ export const GATEWAY_ERROR_CODES: readonly string[] = [
  * URL would be this client inventing a link, and the host it would invent is
  * the one that just refused the request.
  *
- * AND THE RELATIVE PATH IS CORRECT AGAINST EITHER BASE, measured by Phase 1
+ * AND THE RELATIVE PATH IS CORRECT AGAINST EITHER BASE, measured
  * on 2026-11-29 rather than assumed, because a remedy link that 404s is the
  * same dead end the guide exists to prevent, one layer out:
  *

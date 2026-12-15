@@ -4,21 +4,21 @@
  *
  * WHAT THIS IS FOR
  * ----------------
- * Phase 2 verified (2026-12-02) that production MCP is live at
- * `https://mcp.eventium.ai` (port 443) with its discovery chain intact and
- * PKCE `plain` removed. Everything UNAUTHENTICATED is measurable today and is
+ * Verified 2026-12-02: production MCP is live at
+ * `https://mcp.eventium.ai` (port 443) with its discovery chain intact.
+ * Everything UNAUTHENTICATED is measurable without a credential and is
  * covered by the vitest suites. The AUTHENTICATED half — real MCP
  * `initialize`, tool discovery, outcome ingestion and retrieval through the
- * actual product path — is credential-blocked: no developer credential that
- * reaches an authenticated MCP call has been provisioned to any session, and
+ * actual product path — needs a developer credential that
+ * reaches an authenticated MCP call, and
  * none will be sought from `.env` or `secrets/`.
  *
  * So this runner is built to the right target and waits for the credential
- * rather than the reverse. The moment an owner installs one, it produces the
- * real end-to-end evidence that turns the R1D OWNER_BLOCKED rows.
+ * rather than the reverse. The moment a credential is installed, it produces the
+ * real end-to-end acceptance evidence.
  *
- * THE INVARIANT THAT MATTERS (and the specific failure this program keeps
- * catching): without a credential this runner SKIPS LOUDLY and exits NON-ZERO.
+ * THE INVARIANT THAT MATTERS (and the specific failure it guards
+ * against): without a credential this runner SKIPS LOUDLY and exits NON-ZERO.
  * It never exits 0 on an unrun check. Exit 0 means a real authenticated walk
  * completed and was verified; nothing else does.
  *
@@ -28,10 +28,10 @@
  *                      negative result (e.g. still 401/403 => the gate row or
  *                      entitlement is not yet provisioned).
  *   exit 2  SKIPPED  — no credential. NOT a pass. Prints what it would have
- *                      measured and the exact owner action that unblocks it.
+ *                      measured and the exact action that unblocks it.
  *   exit 3  ERROR    — infrastructure, not a verdict (build missing, or the
- *                      edge returned 5xx on every retry). Re-run; the shared
- *                      edge is CPU-starved and 502s intermittently.
+ *                      edge returned 5xx on every retry). Re-run; the
+ *                      edge can return 502s intermittently.
  *
  * CREDENTIAL SHAPE
  * ----------------
@@ -39,7 +39,7 @@
  * with EITHER shape, selected by `kind`:
  *   - EVENTIUM_API_KEY present  -> kind 'api-key'     -> `X-Api-Key: <key>`
  *   - EVENTIUM_MEMORY_TOKEN     -> kind 'oauth-token' -> `Authorization: Bearer`
- * The API-key shape is the smaller owner action (install EVENTIUM_API_KEY +
+ * The API-key shape is the smaller setup step (install EVENTIUM_API_KEY +
  * a DURABLE external-access grant, which writes the mcp_user_roles developer
  * row + atlas_api_access; an atlas_api_% entitlement is a NON-GATE). The
  * Bearer shape additionally needs a registered oauth client. This runner takes
@@ -66,11 +66,11 @@ const HEALTH_URL = (process.env.EVENTIUM_MCP_URL ?? 'https://mcp.eventium.ai/mcp
 const API_KEY = process.env.EVENTIUM_API_KEY?.trim() || '';
 const MEMORY_TOKEN = process.env.EVENTIUM_MEMORY_TOKEN?.trim() || '';
 // Memory is project+user scoped and the server resolves NO project from the
-// credential — it comes only from X-Eventium-Project-Id (Phase 1 + Phase 2,
+// credential — it comes only from X-Eventium-Project-Id (confirmed
 // 2026-12-05). So a project id is as necessary as the credential for steps 5-6.
 const PROJECT_ID = process.env.EVENTIUM_PROJECT_ID?.trim() || '';
 // The API host carries the external-access grant-state endpoint (NOT the MCP
-// host). Default to production; overridable for a cert stack.
+// host). Default to production; overridable for a pre-production stack.
 const API_BASE = (process.env.EVENTIUM_API_BASE ?? 'https://api.eventium.ai').replace(/\/+$/, '');
 
 // ---- credential masking -------------------------------------------------
@@ -89,8 +89,8 @@ function mask(value) {
 const log = (...parts) => console.log(parts.map((p) => mask(p)).join(' '));
 const err = (...parts) => console.error(parts.map((p) => mask(p)).join(' '));
 
-// Distinguish the three memory-path failure causes by MESSAGE (Phase 1 + Phase 2,
-// 2026-12-05). The canonical-headers refusal arrives as a fastmcp TOOL error with
+// Distinguish the three memory-path failure causes by MESSAGE (confirmed
+// 2026-12-05). The canonical-headers refusal arrives as an MCP TOOL error with
 // NO HTTP status, so it cannot be keyed on a code — only the message separates it
 // from a grant/entitlement refusal, and misreading it sends someone to fix a grant
 // that is fine. Returns '' when the text matches none of the three.
@@ -153,8 +153,8 @@ function skipLoud() {
   log('    5. memory_store           -> outcome ingestion');
   log('    6. memory_recall          -> retrieval of what step 5 stored');
   log('');
-  log('  To unblock, install ONE of (owner-exclusive):');
-  log('    - EVENTIUM_API_KEY  (X-Api-Key shape; the smaller owner action)');
+  log('  To unblock, install ONE of (needs an account holder):');
+  log('    - EVENTIUM_API_KEY  (X-Api-Key shape; the smaller setup step)');
   log('      requires a DURABLE external-access grant for the identity, via');
   log('      POST /api/developer/sandbox/external-access (session-only; it');
   log('      writes the mcp_user_roles developer row + atlas_api_access).');
@@ -170,7 +170,7 @@ function skipLoud() {
   log('');
   log('  AND EVENTIUM_PROJECT_ID (a UUID) ALONGSIDE the credential: memory is');
   log('  project-scoped and the server resolves no project from the key, so');
-  log('  steps 5-6 fail on the headers without it. Not owner-exclusive —');
+  log('  steps 5-6 fail on the headers without it. Readable with the key —');
   log('  GET /api/developer/sandbox.');
   log('');
   log('  Then re-run:  node runtime/scripts/mcp-authenticated-acceptance.mjs');
@@ -246,10 +246,10 @@ async function main() {
   }
 
   // --- step 2b: grant STATE — the SOUND gate is a SINGLE field, `enabled` ----
-  // Phase 2 corrected an earlier conjecture of mine (authority_kind=="durable"
-  // AND authority_kinds_agree). It is wrong BOTH ways:
-  //  - kinds_agree is bool(role AND access AND kind==kind) (developer_sandbox.py
-  //    :537), so it is FALSE whenever EITHER row is absent -> a never-provisioned
+  // An earlier conjecture gated on authority_kind=="durable"
+  // AND authority_kinds_agree. It is wrong BOTH ways:
+  //  - kinds_agree is true only when the role row AND the access row exist AND
+  //    their kinds match, so it is FALSE whenever EITHER row is absent -> a never-provisioned
   //    developer reads as "malformed / re-enable" when the remedy is "enable".
   //  - DELETE DEACTIVATES the role row but KEEPS it, and KEEPS the plan row, so a
   //    REVOKED grant still has both rows, still agrees, kind still "durable" ->
@@ -259,7 +259,7 @@ async function main() {
   // downstream. So require enabled===true, else classify by the EMPTINESS
   // PATTERN of role/plan (absent arrives as '' — never null) for the right remedy.
   //
-  // INERT-WITH-X-API-KEY, named deliberately (Phase 2): this GET is @require_user,
+  // INERT-WITH-X-API-KEY, named deliberately: this GET requires a signed-in session,
   // so an X-Api-Key CANNOT read it (confirmed live: 401). In the configuration
   // that matters for this runner the pre-check therefore cannot run and is inert
   // here — it is NOT coverage. The real mitigation on the X-Api-Key path is the
@@ -273,11 +273,11 @@ async function main() {
     if (role === '' && plan !== '') return { tag: 'PARTIAL_ACCESS_ONLY', remedy: 'enable (plan present, role never POSTed)' };
     if (role !== '' && plan === '') return { tag: 'PARTIAL_ROLE_ONLY', remedy: 'enable (role present, plan missing)' };
     if (st.authority_kinds_agree !== true) return { tag: 'KIND_MISMATCH', remedy: 're-enable' };
-    // durable_window_clear is exposed as of c71a4a4 (Phase 2): true only when all three
-    // authority_* columns are SQL NULL on BOTH rows (`is None`, not falsiness). A durable
+    // durable_window_clear is exposed by newer server builds: true only when all three
+    // authority_* columns are SQL NULL on BOTH rows (strictly NULL, not falsiness). A durable
     // row with a leftover binding has enabled=false here AND durable_window_clear=false —
-    // the one residual that used to land in INACTIVE/INCOMPLETE ambiguously. Absent on a
-    // pre-c71a4a4 host, so `=== false` can't misfire there.
+    // the one residual that used to land in INACTIVE/INCOMPLETE ambiguously. Absent on an
+    // older host, so `=== false` can't misfire there.
     if (st.authority_kind === 'durable' && st.durable_window_clear === false)
       return {
         tag: 'DURABLE_WITH_RESIDUAL_BINDING',
@@ -300,13 +300,13 @@ async function main() {
       const st = await s.json().catch(() => ({}));
       if (st.enabled === true) {
         if (st.durable_window_clear === true) {
-          log('[2b] grant state OK — enabled===true AND durable_window_clear===true. As of c71a4a4');
+          log('[2b] grant state OK — enabled===true AND durable_window_clear===true. On this build');
           log('     enabled subsumes the three-NULL check, so this is SUFFICIENT for the durable');
           log('     path, not merely necessary. [3] remains arbiter only for the acceptance branch');
           log("     granted_at/expires_at parse, which this field does not re-validate.");
         } else {
           log('[2b] grant state OK — enabled===true, but durable_window_clear is ' +
-            `${JSON.stringify(st.durable_window_clear)} (host predates c71a4a4). enabled here does`);
+            `${JSON.stringify(st.durable_window_clear)} (host predates that field). enabled here does`);
           log('     NOT include the three-NULL check, so it is necessary-not-sufficient for durable;');
           log('     a durable row with a leftover binding would still 401. [3] is the arbiter.');
         }
@@ -324,7 +324,7 @@ async function main() {
       }
     } else if (s) {
       log(
-        `[2b] grant-state GET -> HTTP ${s.status}: endpoint is @require_user, so an ` +
+        `[2b] grant-state GET -> HTTP ${s.status}: endpoint is session-only, so an ` +
           'X-Api-Key cannot read it. Pre-check is INERT in this configuration',
       );
       log('     (NOT coverage) — the [3] three-cause message is the real mitigation here.');
@@ -349,7 +349,7 @@ async function main() {
     err('          REVOKED (DELETE deactivates the role row but KEEPS both rows),');
     err('          which 401s exactly like (a); see [2b];');
     err('      (c) a genuinely wrong/expired key.');
-    err('    If [2b] could not run (X-Api-Key cannot read @require_user state), (b)');
+    err('    If [2b] could not run (X-Api-Key cannot read session-only state), (b)');
     err('    stays possible — confirm enabled===true on the session side before (a).');
     process.exit(1);
   }

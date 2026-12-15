@@ -13,9 +13,9 @@
  * memory.timeline` either way, in green. So a diagnostic was presenting a
  * request as a measurement, and nothing distinguished the two.
  *
- * Found while running `doctor` to gather current state for an owner-action
- * list — not by review. I had just told another phase that grants were
- * "unmeasured"; the sharper truth is that they were **unmeasurable from the
+ * Found while running `doctor` to gather current state — not by review.
+ * Grants had been described as "unmeasured"; the sharper truth is that
+ * they were **unmeasurable from the
  * stored record**, which is a different and more fixable problem.
  *
  * ## Why three values and not a boolean
@@ -104,7 +104,7 @@ describe('doctor distinguishes a granted scope set from a requested one', () => 
     // RFC 6749 §5.1 makes `expires_in` only RECOMMENDED — so the silent case
     // is legitimate and was indistinguishable.
     //
-    // Phase 5 named the family: a single field carrying two questions,
+    // The family has a name: a single field carrying two questions,
     // defaulting toward the favourable reading. This codebase had already
     // noticed half of it and applied the WEAKER remedy — careful wording
     // ("UNEXPIRED", not "valid") around a value that cannot support either

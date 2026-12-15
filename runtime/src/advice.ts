@@ -28,16 +28,31 @@ export function authorizationAdvice(code: string): string | null {
         // locally when it holds no credential at all -- and that error's own
         // message already says to run `eventium login`. So the hint fired
         // where it was redundant and stayed silent where it was not: a
-        // developer whose stored credential has expired or been revoked got
-        // the server's sentence and nothing else.
+        // developer whose stored credential the server refused got the
+        // server's sentence and nothing else.
+        //
+        // CORRECTED 2026-12-11. The old wording LED with "it may have expired or
+        // been revoked — run `eventium login` to replace it", which is one cause
+        // of several and the wrong default for the case that now survives most
+        // often. Measured against production: the memory/MCP path refuses the
+        // OAuth memory token while the developer API key reaches Atlas, so the
+        // live cause here is a wrong credential KIND, or an account not
+        // registered for the operation — and `eventium login` re-mints the SAME
+        // kind and fails identically, sending the developer in a circle. So this
+        // leads with DIAGNOSIS and names the cause a re-login cannot fix, while
+        // still offering login for a genuinely stale credential.
         //
         // Deliberately different wording from the no-credential case. "You are
         // not signed in" would be wrong and confusing when the credential is
         // sitting in the keychain; what happened is that the server refused
         // the one being presented.
-        'The credential this machine holds was rejected by the server.\n' +
-        'It may have expired or been revoked — run ‘eventium login’ to replace it,\n' +
-        'or ‘eventium doctor’ to see which credential is being used and from where.\n'
+        'The credential this machine presented was rejected by the server.\n' +
+        'Run ‘eventium doctor’ to see which credential and lane is being used — it\n' +
+        'distinguishes the causes, which have different fixes.\n' +
+        'If the credential is genuinely expired or revoked, ‘eventium login’ replaces it.\n' +
+        'But a credential that still works for other operations is more often refused here\n' +
+        'because this one needs a different credential KIND, or an account grant the key does\n' +
+        'not carry — and a new sign-in mints the same kind again, so it will not change that.\n'
       );
     case 'NOT_AUTHENTICATED':
       // Produced locally, by `context.ts`, when there is no credential for
@@ -121,7 +136,7 @@ export function authorizationAdvice(code: string): string | null {
       );
     case 'TURN_TOO_LARGE':
       return (
-        // R1X-089. This previously asserted "the ceiling sits above the widest
+        // This previously asserted "the ceiling sits above the widest
         // routed context window, so this cannot refuse a turn any model would
         // have accepted" -- and told the USER the same thing as "larger than any
         // model could accept". Neither was guarded, and the user-facing half was
@@ -133,7 +148,7 @@ export function authorizationAdvice(code: string): string | null {
         // field read off the SERVER's model descriptor, not a catalogue this
         // client defines. The relationship is a server invariant between gateway
         // configuration and the routed catalogue, so no test here can assert it.
-        // Routed to the API lane, which holds both operands.
+        // It belongs to the API server, which holds both operands.
         //
         // The proposed remedy -- assert `ceiling >= max(context_window)` -- is
         // therefore not implementable here, and would have been unsound anyway:
@@ -172,7 +187,7 @@ export function authorizationAdvice(code: string): string | null {
       return (
         // The message at the raise site says "No sign-in was completed within
         // Ns." That states WHAT HAPPENED and not WHAT TO DO, which is the
-        // owner's acceptance finding in the login flow rather than on a 403.
+        // reported acceptance finding in the login flow rather than on a 403.
         'The sign-in window closed or was never completed, so no credential was\n' +
         'issued. Nothing is wrong with your account or your key.\n' +
         'Run the login again and finish in the window it opens — leave it open\n' +
@@ -214,11 +229,8 @@ export function authorizationAdvice(code: string): string | null {
         // single-use and, if it was rejected, is gone -- so the remedy is the
         // whole flow again, which is a different instruction from "retry".
         //
-        // Carefully not asserting a cause to the developer. Phase 1 has found
-        // a mechanism in the authorization server that produces exactly this
-        // (per-process code storage behind two workers, so the browser and the
-        // CLI can reach different ones), but that is their finding to confirm
-        // and a sentence about server internals is not what helps someone
+        // Carefully not asserting a cause to the developer. The cause can be
+        // server-side, and a sentence about server internals is not what helps someone
         // trying to sign in. What helps is knowing that one failure means
         // start over and a repeated failure means something real.
         'The authorization code was rejected. Codes are single-use, so this one cannot be\n' +
@@ -228,13 +240,13 @@ export function authorizationAdvice(code: string): string | null {
       );
     case 'NO_DEFAULT_MODEL':
       return (
-        // Until Phase 2's `5c9b510`, the gateway flagged `claude-opus-5` as
+        // Until a server-side fix, the gateway flagged `claude-opus-5` as
         // the default UNCONDITIONALLY -- including when the Anthropic
         // provider was not configured. A client honouring that flag would
         // select an unavailable model and fail at the provider rather than
         // at selection: an outage instead of a choice.
         //
-        // `5c9b510` puts the flag on a model that runs and publishes that as
+        // The fix puts the flag on a model that runs and publishes that as
         // a guarantee. It is COMMITTED AND UNDEPLOYED, so production still
         // emits the old shape -- and the client still reads the flag only on
         // an AVAILABLE model regardless, because a guard against a server bug
@@ -267,9 +279,9 @@ export function authorizationAdvice(code: string): string | null {
         // The ONLY one of the three where retrying is right, and the only
         // one where saying anything about the account would be a guess:
         // the lookup failed, so nothing is known about the entitlement at
-        // all. Before Phase 1's 745e367 this was indistinguishable from a
-        // genuinely absent entitlement -- `except Exception: return False`,
-        // with `.single()` raising on zero rows as well as on failure.
+        // all. On older server builds this was indistinguishable from a
+        // genuinely absent entitlement -- the check answered "no" on a
+        // failed lookup and on zero rows alike.
         'The server could not check your account entitlement \u2014 the lookup itself\n' +
         'failed, which on this platform usually means a database timeout rather than\n' +
         'anything about your account.\n' +
@@ -300,8 +312,8 @@ export function authorizationAdvice(code: string): string | null {
         // developer whose lookup merely failed.
         //
         // What it CAN state, because it is a property of the path rather
-        // than of the account, is the lane. Measured at the owner-approved
-        // candidate b674e6f: `/api/dev/agent/` is exempt from this gate, so
+        // than of the account, is the lane. Measured against a release
+        // candidate: `/api/dev/agent/` is exempt from this gate, so
         // a refusal there is about the running build; `/v1/` and Atlas
         // memory are gated deliberately and no deploy changes them.
         'The server refused on your account entitlement but did not say which cause\n' +

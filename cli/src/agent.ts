@@ -14,6 +14,7 @@
 
 import {
   memoryTools,
+  memoryCredential,
   reconstructBefore,
   resolveDefaultModel,
   saveBaseline,
@@ -94,17 +95,26 @@ export async function buildRuntime(context: Context, options: BuildOptions): Pro
   // all yield an empty list, and the agent runs without memory rather than
   // refusing to start.
   const credential = await context.credential();
-  const memory = await memoryTools({
-    token: credential?.accessToken ?? '',
-    clientVersion: VERSION,
-    // The recall/store scope selector (`X-Eventium-Project-Id`). Without it the
-    // registered memory tools would fail every call on the memory path (the
-    // server resolves no project from the credential); omitted when unset so
-    // the agent still starts and memory reports unavailable instead.
-    ...(context.config.projectId ? { projectId: context.config.projectId } : {}),
-  });
+  // Prefer the developer lane (API key): the product lane (the OAuth memory
+  // token) is unsatisfiable from this client — see memoryCredential /
+  // MEMORY_LANE_NOTE. Resolved the same way requireApiKey does, but non-throwing
+  // so a missing key leaves memory unavailable rather than aborting the run.
+  const apiKey = process.env.EVENTIUM_API_KEY?.trim() || credential?.apiKey;
+  const memoryCred = memoryCredential({ apiKey, memoryToken: credential?.accessToken });
+  const memory = memoryCred
+    ? await memoryTools({
+        token: memoryCred.token,
+        kind: memoryCred.kind,
+        clientVersion: VERSION,
+        // The recall/store scope selector (`X-Eventium-Project-Id`). Without it the
+        // registered memory tools would fail every call on the memory path (the
+        // server resolves no project from the credential); omitted when unset so
+        // the agent still starts and memory reports unavailable instead.
+        ...(context.config.projectId ? { projectId: context.config.projectId } : {}),
+      })
+    : { tools: [], client: null, unavailableReason: undefined as string | undefined };
 
-  if (memory.unavailableReason && credential?.accessToken) {
+  if (memory.unavailableReason && memoryCred) {
     // Said only when a token EXISTED and memory still did not work. Without
     // one, "no memory token" is the expected state for most developers and
     // announcing it every run is noise.

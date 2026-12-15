@@ -3,7 +3,7 @@
  *
  * ## The report
  *
- * The owner sent "hello" to a platform with a Gemini provider configured and
+ * A user sent "hello" to a platform with a Gemini provider configured and
  * the panel answered `model: claude-opus-5`. Traced: hardcoded in two places —
  * `controller.ts` as `config.model || 'claude-opus-5'` and the CLI as
  * `DEFAULT_MODEL` — while the extension's own setting read **"Leave empty for
@@ -55,7 +55,7 @@ describe('choosing a model when the developer has not', () => {
       ]),
     );
 
-    // The owner's exact case: a Gemini-configured platform must not answer as
+    // The reported case exactly: a Gemini-configured platform must not answer as
     // Claude because Claude sorts first or was compiled in.
     expect(chosen.id).toBe('gemini-3-pro');
   });

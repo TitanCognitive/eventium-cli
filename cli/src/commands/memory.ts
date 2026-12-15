@@ -23,33 +23,47 @@ import { EVENTIUM_MCP } from '../mcp-config.js';
 import {
   applyPlan,
   detectInstalledClients,
+  inspectInstalls,
+  repairPlan,
+  removePlan,
   selectPlan,
   type EntryResult,
   type InitScope,
+  type RemoveEntryResult,
 } from '../memory-init.js';
 import { resolveMcpUrl } from './mcp.js';
 import { rule } from '../ui/brand.js';
 import { wrapText } from '../ui/terminal.js';
+import { renderMemoryReply } from './memory-render.js';
+import { memoryActionWords, resolveMemoryAction } from './memory-actions.js';
 
 export async function runMemory(context: Context, args: ParsedArgs): Promise<number> {
-  const action = args.positionals[0] ?? 'status';
+  const word = args.positionals[0] ?? 'status';
+  // Names and aliases come from ONE table, which the help text is generated
+  // from too, so the two cannot drift apart again.
+  const action = resolveMemoryAction(word)?.name;
 
   switch (action) {
     case 'init':
       return initConfig(context, args);
+    case 'clients':
+      return clientsStatus(context, args);
+    case 'repair':
+      return repairConfig(context, args);
+    case 'remove':
+      return removeConfig(context, args);
     case 'status':
       return status(context);
     case 'recall':
       return recall(context, args);
     case 'list':
-    case 'recent':
       return recent(context, args);
     case 'remember':
       return remember(context, args);
     default:
       context.write(
-        `${context.style.danger(`Unknown action ‘${action}’.`)} ${context.style.dim(
-          'Try init, status, recall, list or remember.',
+        `${context.style.danger(`Unknown action ‘${word}’.`)} ${context.style.dim(
+          `Try ${memoryActionWords().join(', ')}.`,
         )}\n`,
       );
       return 2;
@@ -69,8 +83,8 @@ export async function runMemory(context: Context, args: ParsedArgs): Promise<num
 async function initConfig(context: Context, args: ParsedArgs): Promise<number> {
   const { style, glyphs, write } = context;
   const homeDir = os.homedir();
-  // Resolve the live MCP endpoint and WRITE that, not the compiled-in fallback
-  // (AD-038). `resolveMcpUrl` falls back to EVENTIUM_MCP.url on any failure, so
+  // Resolve the live MCP endpoint and WRITE that, not the compiled-in fallback.
+  // `resolveMcpUrl` falls back to EVENTIUM_MCP.url on any failure, so
   // a config is still written when the gateway is unreachable — it just uses
   // the default. Resolving here is what lets a config written today point at a
   // moved endpoint tomorrow.
@@ -179,28 +193,280 @@ function describeOutcome(result: EntryResult, dryRun: boolean): string {
   }
 }
 
-/** The memory token, or a refusal that says exactly what is missing. */
-async function memoryClient(context: Context): Promise<McpClient> {
-  const credential = await context.credential();
+/**
+ * The plan for the config-lifecycle verbs (`clients`, `repair`, `remove`).
+ * Unlike `init` these act on ALL supported clients by default and at `all`
+ * scope — a developer repairing or removing wants every location touched, not
+ * just the preferred one — while still honouring an explicit `--client` /
+ * `--scope` / `--user`.
+ */
+async function configPlan(context: Context, args: ParsedArgs) {
+  const homeDir = os.homedir();
+  const requestedRaw = (flagString(args, 'client') ?? '')
+    .split(',')
+    .map((value) => value.trim().toLowerCase())
+    .filter((value) => value !== '');
+  const scopeFlag = (flagString(args, 'scope') ?? '').toLowerCase();
+  const scope: InitScope =
+    (flagBoolean(args, 'user') ?? false) || scopeFlag === 'user'
+      ? 'user'
+      : scopeFlag === 'preferred'
+        ? 'preferred'
+        : 'all';
+  const detected = await detectInstalledClients(homeDir);
+  const requested = requestedRaw.length > 0 ? requestedRaw : ['claude-code', 'vscode', 'codex'];
+  return selectPlan(context.workspaceRoot, homeDir, { requested, detected, scope });
+}
 
-  if (!credential?.accessToken) {
-    throw new EventiumRuntimeError(
-      'No memory token. Run ‘eventium login’ — this CLI reaches memory with the browser credential, never with the API key.',
-      { code: 'NO_MEMORY_TOKEN' },
-    );
-  }
-  if (tokenExpired(credential)) {
-    throw new EventiumRuntimeError(
-      'The memory token has expired. There is no refresh token, so run ‘eventium login’ again.',
-      { code: 'MEMORY_TOKEN_EXPIRED' },
-    );
+/**
+ * `eventium memory clients` — show, read-only, where the eventium MCP server is
+ * configured and whether each entry is one this tool manages. Deliberately a
+ * DISTINCT verb from `memory status` (which reports the Atlas memory token):
+ * installation state and auth state are different questions. This verb is not an
+ * acceptance gate — it is a convenience that reuses the same inspection the
+ * repair pre-filter needs.
+ */
+async function clientsStatus(context: Context, args: ParsedArgs): Promise<number> {
+  const { style, glyphs, write } = context;
+  const asJson = flagBoolean(args, 'json') ?? false;
+  const { plan, unknown } = await configPlan(context, args);
+
+  // In --json mode stdout must be ONLY the JSON, so a caller can parse it; the
+  // human header and notes are suppressed.
+  if (!asJson) {
+    write(`\n${style.bold('Eventium memory — MCP client configuration')}\n\n`);
+    for (const id of unknown) {
+      write(`  ${style.danger(glyphs.cross)} ${style.bold(id)} — unknown client.\n`);
+    }
   }
 
-  // Memory is project + user scoped, and the server resolves NO project from
-  // the credential (confirmed from source, Phase 1 + Phase 2, 2026-12-05): it
-  // comes only from `X-Eventium-Project-Id`. Without a configured project every
-  // memory call would fail on the memory path with "Canonical … headers are
-  // required" — so fail here, clearly and early, rather than on the first call.
+  const results = await inspectInstalls(plan);
+
+  // --json: machine-readable per-file state, for a caller that needs to branch
+  // (the exit code is only
+  // success-vs-refusal, and the detail belongs where a caller can read it).
+  if (asJson) {
+    const payload = results.map((r) => ({
+      path: r.absPath,
+      clients: r.clients,
+      state: r.inspection.state,
+      ...(r.inspection.url === undefined ? {} : { url: r.inspection.url }),
+      otherServers: r.inspection.otherServers,
+      ...(r.inspection.detail === undefined ? {} : { detail: r.inspection.detail }),
+    }));
+    write(`${JSON.stringify(payload, null, 2)}\n`);
+    return results.some((r) => r.inspection.state === 'malformed') ? 1 : 0;
+  }
+
+  let configured = 0;
+  let foreign = 0;
+  let malformed = 0;
+
+  for (const result of results) {
+    const serves = result.clients.join(' + ');
+    const { state, url, otherServers, detail } = result.inspection;
+    switch (state) {
+      case 'managed': {
+        configured += 1;
+        write(`  ${style.ok(glyphs.check)} ${serves} — configured\n`);
+        write(`      ${style.dim(result.absPath)}\n`);
+        const others = otherServers > 0 ? `, ${otherServers} other server${otherServers === 1 ? '' : 's'} preserved` : '';
+        write(`      ${style.dim(`endpoint ${url ?? 'unknown'}${others}`)}\n`);
+        break;
+      }
+      case 'foreign':
+        foreign += 1;
+        write(`  ${style.warn(glyphs.warn)} ${serves} — a server named “eventium” exists that Eventium did not create\n`);
+        write(`      ${style.dim(result.absPath)}\n`);
+        write(`      ${style.dim('left alone; repair/remove need --force to touch it')}\n`);
+        break;
+      case 'malformed':
+        malformed += 1;
+        write(`  ${style.danger(glyphs.cross)} ${serves} — unparseable (${detail ?? 'unknown'})\n`);
+        write(`      ${style.dim(result.absPath)}\n`);
+        break;
+      default:
+        write(`  ${style.dim(glyphs.bullet)} ${serves} — not configured\n`);
+        write(`      ${style.dim(result.absPath)}\n`);
+        break;
+    }
+  }
+
+  write('\n');
+  if (configured === 0 && foreign === 0 && malformed === 0) {
+    write(`  ${style.dim('Not configured anywhere. Run ‘eventium memory init’ to set it up.')}\n\n`);
+  } else {
+    write(`  ${style.dim(`${configured} configured · repair with ‘eventium memory repair’, remove with ‘eventium memory remove’`)}\n\n`);
+  }
+  // Read-only: a malformed file is the only thing that makes this a failure.
+  return malformed > 0 ? 1 : 0;
+}
+
+/**
+ * `eventium memory repair` — restore the eventium entry to canonical wherever it
+ * already exists, WITHOUT creating new installs. A managed entry that drifted
+ * (stale endpoint, a field edited out) is rebuilt; an already-correct one is a
+ * no-op; a same-named entry this tool did not write, or a malformed file, is
+ * refused (use --force for the former). Every other server in each file
+ * survives — that is guaranteed by the shared merge core.
+ */
+async function repairConfig(context: Context, args: ParsedArgs): Promise<number> {
+  const { style, glyphs, write } = context;
+  const dryRun = flagBoolean(args, 'dry-run') ?? false;
+  const force = flagBoolean(args, 'force') ?? false;
+  const asJson = flagBoolean(args, 'json') ?? false;
+  const mcpUrl = await resolveMcpUrl(context);
+  const { plan } = await configPlan(context, args);
+
+  if (!asJson) {
+    write(`\n${style.bold('Repair Eventium memory configuration')}\n`);
+    if (dryRun) write(`${style.warn(glyphs.warn)} ${style.dim('dry run — nothing will be written')}\n`);
+    write('\n');
+  }
+
+  const results = await repairPlan(plan, dryRun, { force, url: mcpUrl });
+
+  if (asJson) {
+    const payload = results.map((r) => ({
+      path: r.absPath,
+      clients: r.clients,
+      outcome: r.outcome,
+      wrote: r.wrote,
+      ...(r.detail === undefined ? {} : { detail: r.detail }),
+    }));
+    write(`${JSON.stringify(payload, null, 2)}\n`);
+    return results.some((r) => r.outcome === 'refused') ? 1 : 0;
+  }
+
+  if (results.length === 0) {
+    write(`  ${style.dim('No eventium entry found in any client config — nothing to repair.')}\n`);
+    write(`  ${style.dim('Run ‘eventium memory init’ to configure a client.')}\n\n`);
+    return 0;
+  }
+
+  let refused = 0;
+  for (const result of results) {
+    const serves = result.clients.join(' + ');
+    if (result.outcome === 'refused') {
+      refused += 1;
+      write(`  ${style.danger(glyphs.cross)} ${serves}\n`);
+      write(`      ${style.dim(result.absPath)}\n`);
+      write(`      ${style.danger(`refused — ${result.detail ?? 'cannot repair safely'}. Left unchanged.`)}\n`);
+      continue;
+    }
+    const verb =
+      result.outcome === 'unchanged'
+        ? 'already canonical'
+        : dryRun
+          ? 'would restore the eventium server'
+          : 'restored the eventium server';
+    const mark = result.outcome === 'unchanged' || !dryRun ? glyphs.check : glyphs.bullet;
+    write(`  ${style.ok(mark)} ${serves}\n`);
+    write(`      ${style.dim(result.absPath)}\n`);
+    write(`      ${style.dim(verb)}\n`);
+  }
+  write('\n');
+  return refused > 0 ? 1 : 0;
+}
+
+/**
+ * `eventium memory remove` — remove the eventium entry wherever this tool wrote
+ * it, preserving every other server and key. A file with no entry exits cleanly;
+ * a same-named entry this tool did NOT write is refused (silent deletion is
+ * worse than silent overwrite) unless --force; a malformed file is never
+ * rewritten. `--dry-run` previews without writing.
+ */
+async function removeConfig(context: Context, args: ParsedArgs): Promise<number> {
+  const { style, glyphs, write } = context;
+  const dryRun = flagBoolean(args, 'dry-run') ?? false;
+  const force = flagBoolean(args, 'force') ?? false;
+  const asJson = flagBoolean(args, 'json') ?? false;
+  const { plan } = await configPlan(context, args);
+
+  if (!asJson) {
+    write(`\n${style.bold('Remove Eventium memory configuration')}\n`);
+    if (dryRun) write(`${style.warn(glyphs.warn)} ${style.dim('dry run — nothing will be written')}\n`);
+    write('\n');
+  }
+
+  const results = await removePlan(plan, dryRun, { force });
+
+  if (asJson) {
+    const payload = results.map((r) => ({
+      path: r.absPath,
+      clients: r.clients,
+      outcome: r.outcome,
+      wrote: r.wrote,
+      ...(r.detail === undefined ? {} : { detail: r.detail }),
+    }));
+    write(`${JSON.stringify(payload, null, 2)}\n`);
+    return results.some((r) => r.outcome === 'refused-foreign' || r.outcome === 'refused-malformed') ? 1 : 0;
+  }
+
+  const touched = results.filter((r) => r.outcome !== 'absent');
+  if (touched.length === 0) {
+    write(`  ${style.dim('No eventium entry found in any client config — nothing to remove.')}\n\n`);
+    return 0;
+  }
+
+  let refused = 0;
+  for (const result of touched) {
+    if (reportRemoval(context, result, dryRun)) refused += 1;
+  }
+  write('\n');
+  return refused > 0 ? 1 : 0;
+}
+
+/** Render one removal outcome; returns true if it was a refusal. */
+function reportRemoval(context: Context, result: RemoveEntryResult, dryRun: boolean): boolean {
+  const { style, glyphs, write } = context;
+  const serves = result.clients.join(' + ');
+  if (result.outcome === 'refused-foreign' || result.outcome === 'refused-malformed') {
+    write(`  ${style.danger(glyphs.cross)} ${serves}\n`);
+    write(`      ${style.dim(result.absPath)}\n`);
+    const why =
+      result.outcome === 'refused-foreign'
+        ? `refused — ${result.detail ?? 'not an entry Eventium created'}. Re-run with --force to remove it.`
+        : `refused — ${result.detail ?? 'unparseable file'}. Left unchanged.`;
+    write(`      ${style.danger(why)}\n`);
+    return true;
+  }
+  // 'removed'
+  write(`  ${style.ok(dryRun ? glyphs.bullet : glyphs.check)} ${serves}\n`);
+  write(`      ${style.dim(result.absPath)}\n`);
+  write(`      ${style.dim(dryRun ? 'would remove the eventium server' : 'removed the eventium server')}\n`);
+  return false;
+}
+
+/**
+ * Run an operation against the MCP memory server, trying each credential this
+ * client holds and falling back on an authorization refusal.
+ *
+ * Measured 2026-12-11 against production: the OAuth memory
+ * token is refused 401 by the MCP host, while the developer API key — same
+ * account, its registered `mcp_user_roles` grant now present (`eventium mcp
+ * access status` reads `enabled`) — reaches Atlas memory end to end
+ * (`initialize` + `memory_recall` returned real memories). So the previous rule
+ * here, "reach memory with the browser credential, never the API key", named a
+ * lane this CLI cannot satisfy: the PRODUCT lane wants a signed
+ * `X-Eventium-MCP-Assertion` derived from a browser session, which this client
+ * has no way to mint. The DEVELOPER lane (API key + `X-Eventium-Project-Id`) is
+ * the one that works for a key-holding client, and the runtime `McpClient`
+ * already supports it via `kind: 'api-key'`.
+ *
+ * Both credentials are tried — memory token first, to preserve the prior
+ * behaviour on any account where it does work, then the API key. The fallback
+ * fires ONLY on a 401/403, an authorization refusal where nothing was read or
+ * written, so a `memory_store` that actually reached Atlas is never silently
+ * re-issued on the second credential. The project id is required either way:
+ * the server resolves no project from the credential (measured
+ * 2026-12-05), only from the header, so an absent one fails every memory call
+ * regardless of lane.
+ */
+async function withMemoryClient<T>(
+  context: Context,
+  run: (client: McpClient) => Promise<T>,
+): Promise<T> {
   const projectId = (context.config.projectId ?? '').trim();
   if (projectId === '') {
     throw new EventiumRuntimeError(
@@ -211,12 +477,56 @@ async function memoryClient(context: Context): Promise<McpClient> {
     );
   }
 
-  return new McpClient({
-    url: await resolveMcpUrl(context),
-    token: credential.accessToken,
-    clientVersion: VERSION,
-    projectId,
-  });
+  const credential = await context.credential();
+  const apiKey = process.env.EVENTIUM_API_KEY?.trim() || credential?.apiKey;
+  // An expired memory token is skipped rather than fatal: a developer API key
+  // can still reach memory, so expiry alone no longer ends the command.
+  const memoryToken =
+    credential?.accessToken && !tokenExpired(credential) ? credential.accessToken : undefined;
+
+  const attempts: { token: string; kind: 'oauth-token' | 'api-key' }[] = [];
+  if (memoryToken) attempts.push({ token: memoryToken, kind: 'oauth-token' });
+  if (apiKey) attempts.push({ token: apiKey, kind: 'api-key' });
+
+  if (attempts.length === 0) {
+    throw new EventiumRuntimeError(
+      'No usable credential for memory. Run ‘eventium login’ or set EVENTIUM_API_KEY. ' +
+        'A developer API key reaches memory when the account holds MCP access — check with ' +
+        '‘eventium mcp access’.',
+      { code: 'NO_MEMORY_CREDENTIAL' },
+    );
+  }
+
+  const url = await resolveMcpUrl(context);
+  let lastError: unknown;
+  for (let index = 0; index < attempts.length; index += 1) {
+    const attempt = attempts[index]!;
+    const client = new McpClient({
+      url,
+      token: attempt.token,
+      clientVersion: VERSION,
+      projectId,
+      // Memory token defaults to the Bearer `oauth-token` kind (unchanged); the
+      // API key must travel as `api-key` or `api.eventium.ai` refuses it — the
+      // kind travels with the credential, it is not assumed from the host.
+      ...(attempt.kind === 'api-key' ? { kind: 'api-key' as const } : {}),
+    });
+    try {
+      return await run(client);
+    } catch (error) {
+      const status = (error as { status?: number }).status;
+      if ((status === 401 || status === 403) && index < attempts.length - 1) {
+        lastError = error;
+        continue;
+      }
+      throw error;
+    }
+  }
+  // The loop's last iteration always returns or throws, so this is unreachable;
+  // it keeps the function total. A plain Error (no `code:`) deliberately — this
+  // is not a user-facing authorization reason, so it must not enter the advice
+  // vocabulary.
+  throw lastError ?? new Error('unreachable: memory credential attempts exhausted');
 }
 
 async function status(context: Context): Promise<number> {
@@ -225,53 +535,85 @@ async function status(context: Context): Promise<number> {
 
   write(`\n${style.bold('Project memory')}\n\n`);
 
+  // A one-line installation summary, shown regardless of auth: whether a client
+  // config points at the memory server is a different question from whether the
+  // token works, and a developer debugging "the agent can't see memory" needs
+  // both. Detail lives in `eventium memory clients`. Read-only; never aborts.
+  try {
+    const homeDir = os.homedir();
+    const detected = await detectInstalledClients(homeDir);
+    const installPlan = selectPlan(context.workspaceRoot, homeDir, {
+      requested: ['claude-code', 'vscode', 'codex'],
+      detected,
+      scope: 'all',
+    }).plan;
+    const installs = await inspectInstalls(installPlan);
+    const configured = installs.filter((r) => r.inspection.state === 'managed').length;
+    const foreign = installs.filter((r) => r.inspection.state === 'foreign').length;
+    const malformed = installs.filter((r) => r.inspection.state === 'malformed').length;
+    const extra = [foreign ? `${foreign} foreign` : '', malformed ? `${malformed} unparseable` : '']
+      .filter((s) => s !== '')
+      .join(', ');
+    const mark = configured > 0 ? style.ok(glyphs.check) : style.dim(glyphs.bullet);
+    write(
+      `  ${mark} MCP client config: ${configured} configured${extra ? ` (${extra})` : ''} ` +
+        `${style.dim('— eventium memory clients')}\n\n`,
+    );
+  } catch {
+    // A status summary must never abort the status command.
+  }
+
   if (context.config.memory === 'off') {
     write(`  ${style.warn(glyphs.cross)} Disabled for this workspace (memory = off in config).\n\n`);
     return 0;
   }
 
-  if (!credential?.accessToken) {
-    write(`  ${style.warn(glyphs.cross)} No memory token.\n`);
+  const apiKey = process.env.EVENTIUM_API_KEY?.trim() || credential?.apiKey;
+  if (!credential?.accessToken && !apiKey) {
+    write(`  ${style.warn(glyphs.cross)} No memory credential.\n`);
     write(
       `    ${style.dim(
-        'Run ‘eventium login’. This CLI passes the browser credential to memory and never '
-          + 'the API key, so an API key alone will not reach it here.',
+        'Run ‘eventium login’ or set EVENTIUM_API_KEY. A developer API key reaches memory '
+          + 'when the account holds MCP access — check with ‘eventium mcp access’.',
       )}\n\n`,
     );
     return 1;
   }
 
-  const expired = tokenExpired(credential);
-  // "valid" was an over-claim. `tokenExpired` returns false when NO expiry
-  // was stated (`credentials.ts:362`), and Phase 7 measured that this platform
-  // never records one: `api_keys.expires_at` is null on all 22 rows of the
-  // account, including three issued through the OAuth path a note claimed
-  // persists it. So in practice this line can only take the not-expired
-  // branch, and "valid" reads as "checked and good" rather than "there was
-  // nothing to check". Three states, distinguished.
-  const expiryStated = credential.expiresAt !== undefined;
-  const expiryLabel = expired ? 'expired' : expiryStated ? 'unexpired' : 'no expiry stated';
-  write(
-    `  ${expired ? style.warn(glyphs.warn) : style.ok(glyphs.check)} Token ${expiryLabel}\n`,
-  );
-  if (!expiryStated) {
+  // Report the browser memory token's state when there is one. It is no longer
+  // the only way in — a developer API key reaches memory on the developer lane
+  // — so an expired or absent token is not by itself a failure while a key is
+  // present; the probe below tries each credential in turn and decides.
+  if (credential?.accessToken) {
+    const expired = tokenExpired(credential);
+    // `tokenExpired` returns false when NO expiry was stated (`credentials.ts`),
+    // and this platform records none, so the label distinguishes three states
+    // rather than claiming a bare "valid".
+    const expiryStated = credential.expiresAt !== undefined;
+    const expiryLabel = expired ? 'expired' : expiryStated ? 'unexpired' : 'no expiry stated';
     write(
-      `    ${style.dim('The server stated no expiry, so this cannot report one — not a check that passed.')}\n`,
+      `  ${expired ? style.warn(glyphs.warn) : style.ok(glyphs.check)} Memory token ${expiryLabel}\n`,
     );
-  }
-  write(`    ${style.dim(`scopes: ${(credential.scopes ?? []).join(', ') || 'unknown'}`)}\n`);
-  if (credential.expiresAt !== undefined) {
-    write(`    ${style.dim(`expires: ${new Date(credential.expiresAt * 1000).toISOString()}`)}\n`);
-  }
-
-  if (expired) {
-    write('\n');
-    return 1;
+    if (!expiryStated) {
+      write(
+        `    ${style.dim('The server stated no expiry, so this cannot report one — not a check that passed.')}\n`,
+      );
+    }
+    write(`    ${style.dim(`scopes: ${(credential.scopes ?? []).join(', ') || 'unknown'}`)}\n`);
+    if (credential.expiresAt !== undefined) {
+      write(`    ${style.dim(`expires: ${new Date(credential.expiresAt * 1000).toISOString()}`)}\n`);
+    }
+    // Expired AND no key to fall back to is the only hard failure now.
+    if (expired && !apiKey) {
+      write('\n');
+      return 1;
+    }
+  } else {
+    write(`  ${style.ok(glyphs.check)} Developer API key (no browser memory token stored)\n`);
   }
 
   try {
-    const client = await memoryClient(context);
-    const tools = await client.listTools();
+    const tools = await withMemoryClient(context, (client) => client.listTools());
     write(`  ${style.ok(glyphs.check)} ${tools.length} memory tools reachable\n`);
     write(`    ${style.dim(tools.map((tool) => tool.name).join(', '))}\n`);
   } catch (error) {
@@ -295,11 +637,12 @@ async function recall(context: Context, args: ParsedArgs): Promise<number> {
     return 2;
   }
 
-  const client = await memoryClient(context);
   write(`\n${style.dim(`recalling: ${query}`)}\n`);
   write(`${rule(style, context.width)}\n\n`);
 
-  const result = await client.callTool('memory_recall', { query });
+  const result = await withMemoryClient(context, (client) =>
+    client.callTool('memory_recall', { query }),
+  );
 
   if (result.isError) {
     write(`${style.danger(result.text || 'The recall failed.')}\n`);
@@ -311,27 +654,69 @@ async function recall(context: Context, args: ParsedArgs): Promise<number> {
     return 0;
   }
 
-  write(`${wrapText(result.text, context.width)}\n\n`);
+  const reply = renderMemoryReply(result.text);
+  if (!reply.structured) {
+    // Not the JSON document: print what the server said, unchanged.
+    write(`${wrapText(result.text, context.width)}\n\n`);
+    return 0;
+  }
+  if (reply.memories.length === 0) {
+    write(`${style.dim('Nothing stored matches that.')}\n\n`);
+    return 0;
+  }
+  writeMemories(context, reply.memories);
   return 0;
+}
+
+/** One memory per bullet. Only the content: no ids, scores or engine fields. */
+function writeMemories(context: Context, memories: readonly string[]): void {
+  const { write } = context;
+  for (const memory of memories) {
+    write(`${wrapText(`- ${memory}`, context.width - 2, '  ').replace(/^ {2}/, '')}\n`);
+  }
+  write('\n');
 }
 
 async function recent(context: Context, args: ParsedArgs): Promise<number> {
   const { style, write } = context;
-  // The server parameter is `count`, not `limit`, and its ceiling is 50
-  // (atlas_mcp/server.py). `--limit` is the CLI-facing flag; map it to `count`
+  // The server's parameter is `count`, not `limit`, and its ceiling is 50.
+  // `--limit` is the CLI-facing flag; map it to `count`
   // and clamp, so a larger request is neither silently ignored nor refused.
   const requested = flagNumber(args, 'limit') ?? 20;
   const count = Math.max(1, Math.min(requested, 50));
-  const client = await memoryClient(context);
 
-  const result = await client.callTool('memory_recent', { count });
+  const result = await withMemoryClient(context, (client) =>
+    client.callTool('memory_recent', { count }),
+  );
 
   if (result.isError) {
     write(`${style.danger(result.text || 'The request failed.')}\n`);
     return 1;
   }
 
-  write(`\n${wrapText(result.text || style.dim('Nothing stored.'), context.width)}\n\n`);
+  const reply = renderMemoryReply(result.text);
+  if (!reply.structured) {
+    write(`\n${wrapText(result.text || style.dim('Nothing stored.'), context.width)}\n\n`);
+    return 0;
+  }
+  write('\n');
+  if (reply.memories.length === 0) {
+    write(`${style.dim('Nothing stored.')}\n\n`);
+  } else {
+    writeMemories(context, reply.memories);
+  }
+  // Completeness is the server's statement or it is nothing. An incomplete
+  // listing does not mean memory was lost; the server's sentence says what it
+  // does mean, so it is repeated rather than paraphrased.
+  if (reply.incompleteReason !== null) {
+    write(`${style.warn(wrapText(reply.incompleteReason, context.width))}\n\n`);
+  } else if (reply.complete === false) {
+    write(
+      `${style.warn(
+        'The server reported this listing as incomplete and gave no reason. Use ‘eventium memory recall’ to search everything stored.',
+      )}\n\n`,
+    );
+  }
   return 0;
 }
 
@@ -356,11 +741,12 @@ async function remember(context: Context, args: ParsedArgs): Promise<number> {
     }
   }
 
-  const client = await memoryClient(context);
-  // The server parameter is `text` (required, min_length 1), NOT `content`
-  // (atlas_mcp/server.py); sending `content` is refused with "text Field
+  // The server's parameter is `text` (required, min_length 1), NOT
+  // `content`; sending `content` is refused with "text Field
   // required" and nothing is stored.
-  const result = await client.callTool('memory_store', { text });
+  const result = await withMemoryClient(context, (client) =>
+    client.callTool('memory_store', { text }),
+  );
 
   if (result.isError) {
     write(`${style.danger(result.text || 'The write failed.')}\n`);

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Developer-lane TWO-SESSION persistence acceptance (golden-path 006/007, developer-lane half ONLY).
+ * Developer-lane TWO-SESSION persistence acceptance (developer-lane half ONLY).
  *
  * Run as TWO SEPARATE OS PROCESSES, each a fresh McpClient with its own canonical session id:
  *   process 1:  node mcp-two-session-acceptance.mjs store  <nonce>
@@ -9,12 +9,12 @@
  * The claim this supports, and ONLY this claim: memory is scoped to the PROJECT, not the session —
  * a write made in session 1 is recallable by a session that never saw it, WITHIN THE DEVELOPER LANE.
  * Two separate processes (not two clients in one process, and not a re-initialize) is deliberate:
- * Phase 7's bar is that session 2 must never have seen the write, and a new session id inside one
+ * the bar is that session 2 must never have seen the write, and a new session id inside one
  * process is not a fresh session for this purpose.
  *
  * This is NOT cross-surface persistence. The recall happens on the SAME surface (the direct MCP
- * developer lane) that wrote. Cross-surface (a different product surface reading it back) is owned
- * by Phase 4, which is not live; that half is UNCOVERED and is not claimed here.
+ * developer lane) that wrote. Cross-surface (a different product surface reading it back) is a
+ * separate acceptance; that half is UNCOVERED and is not claimed here.
  *
  * Exit: 0 = the mode's step succeeded (store persisted / recall found the nonce); 1 = a real
  * negative; 2 = no credential; 3 = infra / build missing.
@@ -109,7 +109,7 @@ async function main() {
     const hit = r.text.includes(NONCE);
     log(`[recall] hit=${hit} (nonce=${NONCE}) — ${mask(r.text).slice(0, 300)}`);
     if (r.isError || !hit) {
-      // Instrument before product (Phase 7): a miss that carries the family but not the nonce is
+      // Instrument before product: a miss that carries the family but not the nonce is
       // normalisation-suspect, not necessarily a persistence failure.
       const sawFamily = r.text.includes('p3-twosession');
       err('[recall] this fresh session did NOT recall session 1\'s nonce. INSTRUMENT before PRODUCT:');
@@ -125,7 +125,7 @@ async function main() {
     log('  canonical session id that never executed the store. Proves memory is');
     log('  PROJECT-scoped, persisting across developer-lane sessions.');
     log('  NOT a cross-surface claim: same surface wrote and read. Cross-surface');
-    log('  (Phase 4 surface) is UNCOVERED — Phase 4 not live.');
+    log('  (another product surface) is UNCOVERED — not measured here.');
     log('================================================================');
     process.exit(0);
   } catch (e) {

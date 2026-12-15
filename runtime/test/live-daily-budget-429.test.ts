@@ -2,9 +2,9 @@
  * The live daily-budget 429, which the client used to report as silence.
  *
  * WHY THIS FILE EXISTS. On 2026-11-27 the account's daily dev-agent allowance
- * was genuinely spent — Phase 7 drove it to the ceiling to close a
- * certification row — which made a refusal observable that nobody on this
- * program had ever seen. Running the shipped CLI against it printed:
+ * was genuinely spent — it was driven to the ceiling by an acceptance
+ * test — which made a refusal observable that had never been
+ * seen before. Running the shipped CLI against it printed:
  *
  *     Quota refused, and the service did not say whether this is a rate
  *     limit or a spent budget.
@@ -36,12 +36,12 @@ import { describe, expect, it } from 'vitest';
 import { normaliseGatewayError, quotaAdvice, quotaDetail } from '../src/errors.js';
 
 /**
- * Captured 2026-11-27 from `GET /api/dev/agent/models` at deployed
- * `src-0e8f092d07a2`, on an account whose daily allowance was spent.
+ * Captured 2026-11-27 from `GET /api/dev/agent/models` in production,
+ * on an account whose daily allowance was spent.
  *
- * PROVENANCE, stated because this is the one fixture here I did not capture
- * end to end myself: the full body was captured by Phase 7 on the first
- * refusal before any retry. My own client, in the same window against the
+ * PROVENANCE, stated because this fixture was not captured by this
+ * client end to end: the full body was captured separately on the first
+ * refusal before any retry. This client, in the same window against the
  * same host, printed the `error` string verbatim from its own request
  * (`doctor` rendered "Daily limit reached [REQUEST_REFUSED (HTTP 429)]"), so
  * two independent requests agree on it. `Retry-After`, `X-RateLimit-Limit`,

@@ -34,7 +34,7 @@ import { noteForGatewayRefusal } from './doctor.js';
 /**
  * How long to wait for the browser to return.
  *
- * Named so the wait message and the timer cannot disagree. The owner
+ * Named so the wait message and the timer cannot disagree. A user
  * reported this as hanging "indefinitely" when it was five minutes of one
  * unchanging line — the number was never wrong, it was never shown.
  */
@@ -85,7 +85,7 @@ async function probeExecution(
   const { note } = noteForGatewayRefusal({ message }, response.status, body);
   return {
     ok: false,
-    // The request id, because the owner's report carried one and a refusal
+    // The request id, because a real bug report carried one and a refusal
     // without one cannot be looked up by whoever owns the server.
     summary: `${message} (HTTP ${response.status}${requestId ? `, request ${requestId}` : ''})`,
     ...(note === undefined ? {} : { note }),
@@ -174,7 +174,7 @@ export async function runLogin(context: Context, args: ParsedArgs): Promise<numb
       write(`${style.underline(authorizeUrl)}\n\n`);
       // WHAT TO EXPECT, HOW LONG, AND WHAT IT MEANS IF IT DOES NOT COME.
       //
-      // This was one static line, and the owner reported the CLI "remains
+      // This was one static line, and a user reported the CLI "remains
       // indefinitely" here. There is a 300s timeout, so that was not
       // literally true — and it was the right conclusion from what was on
       // screen, because nothing said how long, what success looks like, or
@@ -292,7 +292,7 @@ export async function runLogin(context: Context, args: ParsedArgs): Promise<numb
 
   // THREE DIFFERENT THINGS, REPORTED SEPARATELY.
   //
-  // The owner saw "Memory access granted", "Signed in", "stored using
+  // A user saw "Memory access granted", "Signed in", "stored using
   // Windows DPAPI" — every word true — and then `eventium exec` returned
   // 403 `Atlas access required`. Nothing had lied and the impression was
   // still wrong.

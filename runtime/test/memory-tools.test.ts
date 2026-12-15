@@ -9,7 +9,7 @@
  *
  * Driven against a stub MCP server rather than the live endpoint, so this
  * needs no credential. What it cannot cover is whether `mcp.eventium.ai`
- * accepts a developer key for these tools: Phase 1 measured that the scope
+ * accepts a developer key for these tools: it was measured that the scope
  * requirement is `memory.read`/`memory.write` unprefixed, and that a valid
  * key with the right scope but no resolved lane is refused anyway. That is a
  * live round trip, and it is recorded as unverified rather than assumed.
@@ -17,7 +17,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { memoryTools, MEMORY_TOOL_NAMES } from '../src/memory/tools.js';
+import { memoryTools, MEMORY_TOOL_NAMES, REGISTERED_MEMORY_TOOL_NAMES } from '../src/memory/tools.js';
 
 /** An MCP server that answers initialize/tools-list over JSON-RPC. */
 function stubServer(tools: { name: string; description?: string }[]) {
@@ -53,11 +53,17 @@ describe('Atlas memory tools', () => {
     const { impl, calls } = stubServer(ALL);
     const result = await memoryTools({ token: 'tok', url: 'https://stub/mcp', fetchImpl: impl });
 
-    expect(result.tools.map((tool) => tool.name).sort()).toEqual([...MEMORY_TOOL_NAMES].sort());
+    // Registers the OFFERED memory tools MINUS the ones an OAuth credential
+    // cannot invoke: memory_persist is advertised (it is in ALL) but excluded,
+    // because the OAuth issuer refuses the rule.write scope it needs, so the
+    // model would only 403 on it (tools/list is scope-blind).
+    expect(result.tools.map((tool) => tool.name).sort()).toEqual([...REGISTERED_MEMORY_TOOL_NAMES].sort());
+    expect(result.tools.map((tool) => tool.name)).not.toContain('memory_persist');
+    expect(MEMORY_TOOL_NAMES).toContain('memory_persist'); // still known/documented, just not registered
     expect(result.unavailableReason).toBeUndefined();
     // It really spoke the protocol rather than fabricating a list.
-    expect(calls).toContain('initialize');
-    expect(calls).toContain('tools/list');
+    // One request: the listing. No handshake unless the server asks for one.
+    expect(calls).toEqual(['tools/list']);
   });
 
   it('classifies recall as a read and store as a write', async () => {

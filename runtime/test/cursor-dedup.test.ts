@@ -3,12 +3,12 @@
  *
  * ## The two measured facts
  *
- * **The cursor fails open.** `_after_cursor` (`api/v1.py:3834`) returns events
+ * **The cursor fails open.** The server's after-cursor filter returns events
  * after a *known* id and, on an **unknown** id, returns the whole list with no
  * signal. Pinned by a test at the deployed ref, so it is a deliberate contract.
  * This client is therefore the only de-duplication in the path.
  *
- * **The id grammar exceeds the safe integer range.** Phase 2 measured it as
+ * **The id grammar exceeds the safe integer range.** It was measured as
  * `0|[1-9][0-9]{0,18}` — up to 19 digits — against a `MAX_SAFE_INTEGER` of 16.
  * The vectors below were measured on this runtime before the module was
  * written, which is why they are asserted rather than described.

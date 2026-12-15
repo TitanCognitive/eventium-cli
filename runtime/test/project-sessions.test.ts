@@ -5,9 +5,8 @@
  *
  * `GET /v1/projects/{project_id}/sessions`, collection key **`sessions`**,
  * **flat** rather than nested, `schema_version`
- * `eventium.apex-project-sessions.v1`. Phase 5's tie-break against Phase 2's
- * competing fixture was consistency with already-published documents rather
- * than authorship — `ExactRequestEventsDocument` names its collection for its
+ * `eventium.apex-project-sessions.v1`. The tie-break against a
+ * competing nested fixture was consistency with already-published documents — `ExactRequestEventsDocument` names its collection for its
  * content and is flat — so a client that reads the reattach document reads this
  * one the same way.
  *
@@ -18,7 +17,7 @@
  * fourth `AWAITING_APPROVAL`**: breaking that set-equality to save a field
  * lookup would cost the property that lets one parser consume both documents.
  *
- * So `awaiting-approval` — one of the owner's six mandatory statuses — is
+ * So `awaiting-approval` — one of the six mandatory statuses — is
  * **derived**: `state === 'PRESENT' && pending_approval_id != null`. Until
  * `pending_approval_id` was added the document could not express it at all, and
  * a client reconnecting from a surface that never saw the stream event had no
@@ -27,15 +26,15 @@
  * ## Availability
  *
  * **Registered in a CANDIDATE route table; NOT reachable today.** The route
- * IS in `PROXY_ROUTES` as of Phase 2's `84d0a4f` -- so the old wording here
- * ("not in `PROXY_ROUTES`") would now mislead a reader into thinking this note
- * was obsolete. What runs is `13c02c4` / `src-c45dbc465d93`, which lacks the
- * route. The anchor is the deployed SHA, never the route table; see
+ * IS now in the server's proxy route table -- so the old wording here
+ * ("not in the proxy route table") would now mislead a reader into thinking this note
+ * was obsolete. What runs is an earlier build, which lacks the
+ * route. The anchor is the deployed build, never the route table; see
  * `src/project-sessions.ts` for the measurement and the positive control, kept
  * in ONE place so a correction cannot land in one copy and not the others.
  *
- * These vectors are Phase 5's stated shape plus Phase 2's contract fixtures at
- * `84d0a4f`, not an observed response. The first real response is to be
+ * These vectors are the service's stated shape plus the contract fixtures,
+ * not an observed response. The first real response is to be
  * measured. `test/v1-contract-fixtures.test.ts` reads those fixtures directly.
  */
 
@@ -164,7 +163,7 @@ describe('this document cannot say HOW an execution ended', () => {
     // existing test checked `status` and none checked `ending`. A guard absent
     // is a guard that cannot fire.
     //
-    // Phase 5's own derivation table says TERMINAL with cancelled:false is
+    // The service's own derivation table says TERMINAL with cancelled:false is
     // "completed OR failed" -- because this document has NO `error` field. So
     // the absence of an error here is not evidence of success, unlike on the
     // request-events page where an error could have appeared and did not.
@@ -213,10 +212,10 @@ describe('this document cannot say HOW an execution ended', () => {
 
 describe('session status is not execution state', () => {
   it('passes the session lifecycle string through WITHOUT interpreting it', () => {
-    // Phase 5 kept the confusing name and put it beside `state` so the
+    // The service kept the confusing name and put it beside `state` so the
     // distinction is visible. Collapsing them would make "a session exists" and
-    // "work is running" one claim -- the same error as my own `running` false
-    // positive.
+    // "work is running" one claim -- the same error as this client's earlier
+    // `running` false positive.
     const described = describeSession(row({ status: 'created', state: 'ABSENT' }));
     expect(described?.sessionStatus).toBe('created');
     // `created` must not become a status, and ABSENT is not an outcome.
@@ -247,7 +246,7 @@ describe('the document as a whole', () => {
   it('does not read `items`, which is the OTHER document shape', () => {
     // The envelope-key defect: a client reading the wrong key gets an empty
     // list from a successful non-empty response, indistinguishable from "no
-    // sessions". Phase 2's competing fixture used `items`; this document uses
+    // sessions". A competing fixture used `items`; this document uses
     // `sessions`. Asserted so a future widening is deliberate.
     const wrong = { items: [row(), row()] } as unknown as { sessions?: ProjectSessionRow[] };
     expect(describeProjectSessions(wrong).sessions).toEqual([]);

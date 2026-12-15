@@ -9,7 +9,7 @@
  * fails a test instead of passing silently.
  *
  * The property that needs a negative assertion: **this command must not
- * enumerate.** Phase 1's 7f75d92 carves out self-revocation while leaving
+ * enumerate.** The server carves out self-revocation while leaving
  * `GET /api/api-keys` refused for key callers with no self-exception, so a
  * client that listed first would get a 403 before reaching the operation that
  * is allowed. "It revokes successfully" would pass with a redundant listing
@@ -218,19 +218,17 @@ describe('logout --revoke', () => {
   it('revokes when NO expiry was stated, which is the only shape production produces', async () => {
     // THE PRODUCTION-REALISTIC CASE, and it was the one not asserted.
     //
-    // Phase 7 measured `api_keys.expires_at` on this account: null on all 22
-    // rows, zero expired, including three rows issued through the OAuth path
-    // that a note claimed "now persists expires_at". Six POST arms -- plus a
-    // BOGUS-parameter control that also returned 200, which is what proves
-    // the route silently ignores fields it does not recognise -- all read
-    // back null. So an expiry is never stated today.
+    // Measured against production: the server-side key record's expiry read
+    // back null for every key on the test account, including keys issued
+    // through the OAuth path, and across six key-creation variants. So an
+    // expiry is never stated today.
     //
-    // This client's `expiresAt` is a DIFFERENT object from that column: it is
+    // This client's `expiresAt` is a DIFFERENT object from that server field: it is
     // computed at login from the token response's `expires_in`, the access
-    // token's own RFC 6749 lifetime (`login.ts:205`). Phase 2's warning was
-    // that advice keyed on the server column would add a branch that can
-    // never be taken; it does not reach this code, because this code never
-    // reads that column. Two things sharing a name are not one thing.
+    // token's own RFC 6749 lifetime (`login.ts:205`). Advice
+    // keyed on the server field would add a branch that can
+    // never be taken; that does not reach this code, because this code never
+    // reads that field. Two things sharing a name are not one thing.
     //
     // What follows from the measurement is narrower and is what this test
     // pins: the no-expiry path is the ONE that runs in production, and it

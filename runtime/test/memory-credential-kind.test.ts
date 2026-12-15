@@ -5,7 +5,7 @@
  *
  * `McpClient`'s `kind` defaults to the OAuth header when omitted, and
  * `memoryTools` omitted it — so **the product path could only ever send
- * `Authorization: Bearer`**. Phase 2 measured the two MCP lanes: the
+ * `Authorization: Bearer`**. The two MCP lanes were measured: the
  * developer lane takes `X-Api-Key` plus an `mcp_user_roles` row, the product
  * lane takes a server-minted `X-Eventium-MCP-Assertion`. A bearer is neither
  * header, so memory would have kept failing even after the missing grant
@@ -17,18 +17,25 @@
  * truthfully reported a 401 for each kind while the product path could only
  * present one of them. Two gaps, and the louder one masked the quieter one.
  *
- * ## What these tests do NOT decide
+ * ## The lane is now SETTLED (2026-12-11), but the DEFAULT kind is not the lever
  *
- * The default stays `oauth-token`. That an OAuth bearer reaches neither lane
- * is Phase 2's source measurement, relayed; this lane's own evidence is that
- * BOTH credentials were refused 401, which cannot separate "wrong header"
- * from "missing grant". So the capability is tested and the preference is
- * not changed — see `MEMORY_LANE_NOTE`.
+ * Measured against production with a registered developer key: a dev-lane
+ * `memory_recall` returns real memories while the OAuth memory token is
+ * refused 401 on the same host in the same minute (see `MEMORY_LANE_NOTE`).
+ * So the lane choice is settled — the developer lane — and the real callers
+ * (CLI `agent.ts`, the extension controller) now choose the API key
+ * explicitly via `memoryCredential()`.
+ *
+ * `memoryTools`' OWN default `kind` still stays `oauth-token`: it is a
+ * conservative fallback for a hypothetical caller that passes no kind, not a
+ * recommendation, and the shipped surfaces no longer rely on it. The
+ * default-behaviour tests below therefore still hold unchanged — what moved
+ * is which credential the callers hand in, not what the parameter defaults to.
  */
 
 import { describe, expect, it } from 'vitest';
 
-import { MEMORY_LANE_NOTE, memoryTools } from '../src/memory/tools.js';
+import { MEMORY_LANE_NOTE, memoryCredential, memoryTools } from '../src/memory/tools.js';
 
 /** Captures the headers the client actually sends. */
 function capturingFetch(): { calls: Headers[]; impl: typeof fetch } {
@@ -79,7 +86,7 @@ describe('memoryTools presents the credential kind it is told to', () => {
   it('🔴 names the header it presented in the failure reason', async () => {
     // A refusal that does not say which kind it refused cannot distinguish a
     // wrong header from a missing grant, and those have completely different
-    // remedies. This lane spent a session unable to tell them apart.
+    // remedies. A whole debugging session once went by unable to tell them apart.
     const asKey = await memoryTools({
       token: 'ev_live_abc',
       kind: 'api-key',
@@ -110,14 +117,59 @@ describe('memoryTools presents the credential kind it is told to', () => {
     }
   });
 
-  it('records that the lane choice is UNSETTLED rather than implying one', async () => {
-    // The note exists so the default is not mistaken for a decision. If the
-    // lane is ever settled, this constant is what should change — and this
-    // assertion is what makes someone notice it needs to.
-    expect(MEMORY_LANE_NOTE).toMatch(/unsettled/i);
-    expect(MEMORY_LANE_NOTE).toMatch(/developer lane/);
-    expect(MEMORY_LANE_NOTE, 'it must say WHY the default is unchanged').toMatch(
-      /cannot distinguish|missing grant/i,
+  it('records that the lane choice is SETTLED on the developer lane', async () => {
+    // The note is now a decision, not a holding pattern. If the lane ever
+    // changes again, this constant is what should change, and this assertion
+    // is what makes someone notice it needs to.
+    expect(MEMORY_LANE_NOTE).toMatch(/settled/i);
+    expect(MEMORY_LANE_NOTE).toMatch(/developer lane/i);
+    // It must still carry the evidence that settled it — a dev key reaching
+    // memory while the OAuth token is refused — so the claim is checkable and
+    // not just asserted.
+    expect(MEMORY_LANE_NOTE, 'it must carry the measurement that settled it').toMatch(
+      /401|refused/i,
     );
+  });
+});
+
+describe('memoryCredential chooses the developer lane first', () => {
+  it('🔴 prefers the API key and labels it the api-key kind', () => {
+    // THE SETTLED PREFERENCE. An API key present means the developer lane,
+    // whatever else is held — this is the choice `MEMORY_LANE_NOTE` records.
+    expect(memoryCredential({ apiKey: 'ev_live_abc', memoryToken: 'tok_xyz' })).toEqual({
+      token: 'ev_live_abc',
+      kind: 'api-key',
+    });
+    expect(memoryCredential({ apiKey: 'ev_live_abc' })).toEqual({
+      token: 'ev_live_abc',
+      kind: 'api-key',
+    });
+  });
+
+  it('falls back to the OAuth memory token only when no API key is held', () => {
+    // The fallback exists so a refusal still names a credential that was
+    // tried, not so the product lane is a co-equal choice — see the note.
+    expect(memoryCredential({ memoryToken: 'tok_xyz' })).toEqual({
+      token: 'tok_xyz',
+      kind: 'oauth-token',
+    });
+  });
+
+  it('returns null when neither credential exists — the ordinary unauthenticated state', () => {
+    // Distinct from "tried and refused": the caller must be able to stay
+    // silent here rather than emit a spurious memory warning on every run.
+    expect(memoryCredential({})).toBeNull();
+    expect(memoryCredential({ apiKey: undefined, memoryToken: undefined })).toBeNull();
+  });
+
+  it('treats a blank or whitespace credential as absent', () => {
+    // A stored-but-empty secret is not a credential; a trimmed empty string
+    // must not be presented as a bearer the server will only 401.
+    expect(memoryCredential({ apiKey: '   ' })).toBeNull();
+    expect(memoryCredential({ apiKey: '  ', memoryToken: 'tok_xyz' })).toEqual({
+      token: 'tok_xyz',
+      kind: 'oauth-token',
+    });
+    expect(memoryCredential({ apiKey: '', memoryToken: '  ' })).toBeNull();
   });
 });

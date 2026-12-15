@@ -1,8 +1,8 @@
 /**
- * The external-access diagnosis, including the case Phase 2's own table got
- * wrong.
+ * The external-access diagnosis, including the case the contract's own
+ * diagnostic table got wrong.
  *
- * Phase 2 owns this contract and sent a diagnostic table saying:
+ * The diagnostic table supplied with this contract said:
  *
  * > `enabled=false, authority_kinds_agree=true, role="" and plan=""`
  * >   -> never provisioned
@@ -54,7 +54,7 @@ describe('the four materially different disabled conditions', () => {
   });
 
   it('🔴 an access row with no role row is PARTIAL, the billing shape', () => {
-    // Phase 2's note: a Stripe webhook writes atlas_api_access ALONE. A
+    // Server-side note: a Stripe webhook writes atlas_api_access ALONE. A
     // paying customer who never enabled external access lands here, not in
     // not-provisioned — same 401, different remedy, and the plan field is the
     // only thing that says so.

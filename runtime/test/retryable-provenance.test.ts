@@ -18,12 +18,12 @@
  *
  * PROVENANCE OF THE FIXTURE, stated because it is not a wire capture. These
  * are the real bytes emitted by the real blueprint and envelope builder,
- * exercised in-process by Phase 2 with the reservation raising the way a
+ * exercised in-process on the server with the reservation raising the way a
  * constraint violation does. They are NOT captured from the live host, and
  * they cannot be: after the `scope_kind` fix a correct reservation no longer
  * fails, so the path does not fire without deliberately breaking production.
  * Stronger than the schema's description, weaker than bytes off the wire; the
- * gap is the Flask/edge layer, which does not touch the body. To be
+ * gap is the web-framework and edge layer, which does not touch the body. To be
  * re-verified against the wire if that path is ever reachable again.
  */
 
@@ -31,7 +31,7 @@ import { describe, expect, it } from 'vitest';
 
 import { normaliseGatewayError } from '../src/errors.js';
 
-/** Emitted by `error_payload` at `c0519f7`, in-process. */
+/** Emitted by the server's error-envelope builder, in-process. */
 const LABELLED_503 = {
   error: {
     code: 'UPSTREAM_TIMEOUT',
@@ -44,7 +44,7 @@ const LABELLED_503 = {
   },
 };
 
-/** The same shape with no provenance label — the pre-`c0519f7` body, and any
+/** The same shape with no provenance label — the earlier body, and any
  *  other service that states a value without saying how it knows. */
 const UNLABELLED_503 = {
   error: {

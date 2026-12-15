@@ -5,10 +5,9 @@
  *
  * `GET /v1/projects/{project_id}/sessions/{session_id}/requests/{request_id}/events`
  *
- * Measured from the AGREED SOURCE CONTRACT at
- * `f3c9cab:eventium_apex/api/v1.py` (`exact_request_events`) and
- * `f3c9cab:eventium_apex/contracts/models.py` (`StreamEvent`). Its own
- * docstring states the property the requirement needs: *"Return one exact
+ * Measured from the AGREED SOURCE CONTRACT: the Apex service's
+ * request-events handler and its stream-event model. The handler's own
+ * documentation states the property the requirement needs: *"Return one exact
  * request's persisted sequence **without redispatching it**."*
  *
  * And the safety argument is structural rather than careful, as with
@@ -27,11 +26,11 @@
  * read as one.
  *
  * What IS established about reachability, and it is better than it was: the
- * route exists at the **deployed** Apex pin `f3c9cab` — verified by parsing
- * the decorator list rather than grepping, because the decorator is split
+ * route exists on the **deployed** Apex build — verified by parsing
+ * the route declarations rather than grepping, because a declaration is split
  * across lines and a single-line grep misses it. The discovery COLLECTION
  * (`GET /projects/{id}/sessions`) is genuinely absent there and arrives only
- * with `2c0642d`. So "Apex predates the recovery routes" is half true, and
+ * with a later build. So "Apex predates the recovery routes" is half true, and
  * the half that matters for requirement 1 is false.
  *
  * ## Four hazards in the contract, each guarded below
@@ -77,7 +76,7 @@ import type { CollectionOutcome } from './collections.js';
  *
  * ## Why `reason` and not the sentence
  *
- * My first version of this hooked on the sentence *"exceeds the recovery
+ * The first version of this hooked on the sentence *"exceeds the recovery
  * contract"*. Measured against the real handler, `event_too_large` reads
  * *"Request event exceeds the recovery **page** contract"* — the store's own
  * wording, which that regex does not match. A sentence is prose the server
@@ -89,7 +88,7 @@ import type { CollectionOutcome } from './collections.js';
  * client honours a stated value above its own status guess. This table is
  * for SAYING WHICH THING HAPPENED, not for deciding whether to retry —
  * duplicating the decision here would create a second authority for it, and
- * the two would disagree the first time Phase 5 changed one.
+ * the two would disagree the first time the server changed one.
  */
 export const RECOVERY_REFUSAL_REASONS: Readonly<Record<string, string>> = {
   // Permanent, and the caller's input is what to fix.
@@ -112,7 +111,7 @@ export const RECOVERY_REFUSAL_REASONS: Readonly<Record<string, string>> = {
 };
 
 /**
- * The reasons Phase 5 deliberately does NOT name, and why that is correct.
+ * The reasons the server deliberately does NOT name, and why that is correct.
  *
  * `identity_binding_changed`, `terminal_binding_changed`,
  * `authority_binding_changed` and the absent-with-cursor case all keep the
@@ -122,8 +121,8 @@ export const RECOVERY_REFUSAL_REASONS: Readonly<Record<string, string>> = {
  * `200 ABSENT`. Distinguishing the refusal is an information-disclosure
  * decision before it is a usability one.
  *
- * I proposed returning `200 ABSENT` for a non-zero cursor to close it, and
- * that was wrong in an instructive way: it relocates the signal rather than
+ * Returning `200 ABSENT` for a non-zero cursor was considered as a way to
+ * close it, and is wrong in an instructive way: it relocates the signal rather than
  * removing it — absent would then answer 200 at every cursor while
  * cross-tenant answers 503. **The distinction is the signal, whatever
  * carries it.**
@@ -196,7 +195,7 @@ export type RecoveryOutcome =
    * retryable, and **the wire does not say which**.
    *
    * So this is retried like any other 503 and the ambiguity is reported
-   * rather than resolved. Phase 5 is replacing the collapsed catch with typed
+   * rather than resolved. The server is replacing the collapsed catch with typed
    * errors; until then, guessing a category here would be inventing a
    * distinction the response does not carry.
    */
@@ -204,7 +203,7 @@ export type RecoveryOutcome =
   /**
    * The server NAMED why it refused, using the typed vocabulary.
    *
-   * Unreachable until Phase 5's `c6322af` is deployed; today every one of
+   * Unreachable until the server-side change is deployed; today every one of
    * these arrives as the collapsed `history-unverifiable` instead. Additive
    * on purpose — nothing in the client depends on a reason arriving.
    *
@@ -406,21 +405,21 @@ async function fetchPage(
       return { failure: { kind: 'binding-drift', detail } };
     }
     // A `page-too-large` CATEGORY USED TO LIVE HERE AND WAS INERT. Removed
-    // 2026-11-29 after Phase 5 measured reachability and I verified it:
+    // 2026-11-29 after reachability was measured and verified:
     //
-    //   registry.py:2501  an event over 256 KiB raises ValueError
-    //   api/v1.py:73      the page budget is 1 MiB
+    //   an event over 256 KiB is refused by the store
+    //   the page budget is 1 MiB
     //
     // so a single event cannot overflow a page and the handler's shrink
     // branch -- the only place that emits "exceeds the recovery contract" --
-    // never executes. My hook matched a real string in dead code, which is
+    // never executes. The hook matched a real string in dead code, which is
     // the worst kind of guard: it reads as a handled case and handles
     // nothing. The store's own message is "request event exceeds the
     // recovery PAGE contract" and never reaches a client, because the
     // handler replaces it with the collapsed sentence below.
     //
-    // I had also asked Phase 5 what status and sentence the repair would use
-    // and built for the answer. The real answer was that the branch is dead,
+    // The category had been built for the status and sentence a repair was
+    // expected to use. The real answer was that the branch is dead,
     // which no amount of forward-compatibility would have fixed. Asking what
     // a thing will become assumes it happens.
 
@@ -540,25 +539,25 @@ export async function recoverRequest(
     // `(page_last_sequence ?? after_sequence) < last_sequence`, so an empty
     // page with room left sets it and leaves nothing to advance on. Without
     // this the loop never terminates.
-    // DEFENCE AGAINST A FUTURE, NOT AGAINST TODAY -- corrected after Phase 5
-    // measured reachability, having first told me this guard was
-    // "load-bearing" before they had.
+    // DEFENCE AGAINST A FUTURE, NOT AGAINST TODAY -- corrected after
+    // reachability was measured; this guard had first been described as
+    // "load-bearing".
     //
-    // `get_request_event_page` computes `last_sequence` as the max sequence
+    // The store computes `last_sequence` as the max sequence
     // over the request's events and selects `sequence > after_sequence`, so
     // `after_sequence < last_sequence` implies at least the row AT
     // `last_sequence` matches and the page cannot be empty. This server does
     // not emit `has_more: true` with nothing to advance on.
     //
-    // It stays anyway, and their own reason is the better one: the guarantee
+    // It stays anyway, for this reason: the guarantee
     // lives in a SQL statement in another module, so a retention or
     // compaction change there would make this reachable with nothing in the
     // handler to notice. A client that loops forever when a server regresses
     // is not made safe by the server currently not regressing, and the cost
     // of keeping it is one comparison.
     //
-    // Their repair is the better-shaped one and worth recording: they are
-    // making the two states DISTINGUISHABLE rather than flipping the
+    // The server-side repair is the better-shaped one and worth recording: it
+    // makes the two states DISTINGUISHABLE rather than flipping the
     // boolean, because flipping it alone would trade this infinite poll for
     // a silently short history -- worse, since nothing would report it.
     if (pageLast === undefined || pageLast <= afterSequence) {
@@ -576,23 +575,22 @@ export async function recoverRequest(
       // end here. Said plainly rather than discovered as a 422.
       //
       // WHAT WOULD MAKE THIS WRONG, recorded because it is scheduled rather
-      // than hypothetical: Phase 5 has confirmed the cap is a DEFECT and not
+      // than hypothetical: the cap has been confirmed to be a DEFECT and not
       // a limit -- a large `after_sequence` is a filter, not an allocation --
-      // and is removing it. When that deploys, this message becomes false in
+      // and is being removed. When that deploys, this message becomes false in
       // the worst direction: it would tell a developer a history "cannot be
       // read" when it can.
       //
       // AND THE ANSWER IS NOW KNOWN, so this is no longer a thing to go and
-      // check: at `f47b26d` the bound is GONE, not raised --
-      // `Query(default=0, ge=0)`, with `minimum: 0` retained in the
-      // published schema and no `maximum`. A too-far cursor is then refused
+      // check: in the server-side change the bound is GONE, not raised --
+      // `minimum: 0` is retained in the
+      // published schema and there is no `maximum`. A too-far cursor is then refused
       // by the store, which knows the request's actual length, instead of by
-      // a validator that does not. That commit sits in the cumulative R1 RC
-      // `f2ca2140c1f90bb24595ea53baa3cba9ca1fa5a4`.
+      // a validator that does not. That change sits in a release candidate.
       //
       // So this branch and `MAX_AFTER_SEQUENCE` come out TOGETHER when that
-      // RC is the deployed pin -- and not before, because the deployed pin
-      // is still `f3c9cab`, where the cap is real and this message is true.
+      // candidate is the deployed build -- and not before, because on the
+      // deployed build the cap is real and this message is true.
       // Removing it early would send a resume point the current server
       // answers with a 422 nobody can act on.
       incomplete =

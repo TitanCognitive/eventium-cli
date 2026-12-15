@@ -191,7 +191,7 @@ describe('requirement 2 — closing the client must not end remote work', () => 
 
 describe('the evasion this guard would not see', () => {
   /**
-   * Phase 5 hit the mirror of this while verifying a different fix: a grep
+   * The mirror of this was hit server-side while verifying a different fix: a grep
    * for `runtime.foreground_capacity()` returned ZERO, because the call site
    * is `getattr(self.runtime, "foreground_capacity", None)` and then
    * `await capacity_reader()`. **The name and the receiver are never

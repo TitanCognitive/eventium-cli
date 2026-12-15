@@ -20,7 +20,7 @@
  * It also pins exit 2 specifically rather than merely "non-zero": node's own
  * default failure exit is 1, and a skip that collided with that would be
  * indistinguishable from a real FAIL. The three outcomes (PASS 0 / FAIL 1 /
- * SKIP 2) must stay distinct for the ledger to read them.
+ * SKIP 2) must stay distinct for whatever records the results to read them.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -54,7 +54,7 @@ describe('mcp authenticated acceptance — the skip must not read as a pass', ()
     const { stdout } = runWithoutCredential();
     expect(stdout).toContain('SKIPPED (NOT A PASS)');
     expect(stdout).toContain('Nothing authenticated was run');
-    // It must tell the reader what unblocks it, by the names the owner acts on:
+    // It must tell the reader what unblocks it, by the names an operator acts on:
     // a DURABLE external-access grant (not the atlas_api_% non-gate).
     expect(stdout).toContain('EVENTIUM_API_KEY');
     expect(stdout).toContain('external-access');

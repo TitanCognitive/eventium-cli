@@ -264,7 +264,16 @@ export class LinuxSecretServiceBackend implements CredentialBackend {
 
 export class FileBackend implements CredentialBackend {
   readonly name = 'file' as const;
-  readonly description = 'file in ~/.eventium (no OS keystore available)';
+  get description(): string {
+    // Reached when no OS keystore is usable. On Windows that means the DPAPI
+    // PROBE FAILED (a keystore exists) — not that the platform lacks one;
+    // "no OS keystore" there misattributes a local failure to the OS. In every
+    // case the file's protection is its directory ACL; the mode bits below are
+    // advisory and a no-op on Windows.
+    return process.platform === 'win32'
+      ? 'file in the user profile (Windows DPAPI probe failed; protected by the directory ACL)'
+      : 'file in ~/.eventium (no OS keystore available)';
+  }
 
   private get file(): string {
     return path.join(storeDirectory(), 'credentials.json');
@@ -284,6 +293,7 @@ export class FileBackend implements CredentialBackend {
   }
 
   private async writeAll(records: Record<string, string>): Promise<void> {
+    warnIfHomeUnprotected();
     await fs.mkdir(path.dirname(this.file), { recursive: true, mode: 0o700 });
     const temporary = `${this.file}.${process.pid}.tmp`;
     await fs.writeFile(temporary, JSON.stringify(records, null, 2), {
@@ -291,7 +301,11 @@ export class FileBackend implements CredentialBackend {
       mode: 0o600,
     });
     await fs.rename(temporary, this.file);
-    // A rename does not carry the mode on every platform; set it again.
+    // A rename does not carry the mode on every platform; set it again. This is
+    // advisory: on Windows chmod is a no-op (measured — the file stays 644 and
+    // chmod returns 0), so the real protection is the directory ACL. The default
+    // store lives under the ACL-restricted user profile; warnIfHomeUnprotected
+    // covers the EVENTIUM_HOME-outside-the-profile case.
     await fs.chmod(this.file, 0o600).catch(() => undefined);
   }
 
@@ -316,6 +330,28 @@ export function storeDirectory(): string {
   const override = process.env.EVENTIUM_HOME;
   if (override && override.trim() !== '') return override;
   return path.join(os.homedir(), '.eventium');
+}
+
+let fileHomeWarned = false;
+/**
+ * On Windows the credential file's protection is its directory ACL, not its
+ * mode bits (which chmod cannot set here). The default store under the user
+ * profile is already ACL-restricted; an EVENTIUM_HOME pointing OUTSIDE the
+ * profile may not be, and nothing else would say so — the mode calls succeed
+ * silently either way. Warn once, on the write path, when that is the case.
+ */
+function warnIfHomeUnprotected(): void {
+  if (fileHomeWarned || process.platform !== 'win32') return;
+  const override = (process.env.EVENTIUM_HOME ?? '').trim();
+  if (override === '') return; // default store = the profile, already restricted
+  const profile = path.resolve(os.homedir()).toLowerCase();
+  if (path.resolve(override).toLowerCase().startsWith(profile)) return; // inside the profile
+  fileHomeWarned = true;
+  process.stderr.write(
+    'eventium: EVENTIUM_HOME is set outside your user profile. On Windows the ' +
+      'credential file is protected only by that directory’s ACL (file mode ' +
+      'bits are advisory here), so make sure it is not readable by other users.\n',
+  );
 }
 
 function hashKey(key: string): string {

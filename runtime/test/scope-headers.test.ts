@@ -27,7 +27,7 @@
  *
  * `X-Eventium-Project-Id` names a project; it does not authorise one. The
  * service resolves authorization from the caller's own workspace and project
- * memberships on every request (`unified_chat/capabilities.py:884`), so
+ * memberships on every request, so
  * sending an id the credential does not hold is refused rather than honoured.
  * These tests therefore assert what the client TRANSMITS and claim nothing
  * about what it is permitted — that distinction is the server's to enforce

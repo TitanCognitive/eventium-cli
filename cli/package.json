@@ -1,6 +1,6 @@
 {
   "name": "@eventium/cli",
-  "version": "0.2.0",
+  "version": "0.3.7",
   "description": "Eventium CLI - an agentic coding assistant for the terminal.",
   "keywords": [
     "eventium",
@@ -11,7 +11,11 @@
   ],
   "license": "Apache-2.0",
   "author": "Titan Virtual Corp. <info@titanvx.com>",
-  "homepage": "https://developer.eventium.ai/tools/cli/",
+  "homepage": "https://developer.eventium.ai/docs/tools/cli/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/TitanCognitive/eventium-cli.git"
+  },
   "type": "module",
   "engines": {
     "node": ">=18.0.0"
@@ -31,8 +35,12 @@
     "typecheck": "tsc --noEmit",
     "test": "npm run typecheck && vitest run",
     "start": "node --experimental-strip-types src/main.ts",
+    "verify:version": "node scripts/verify-dist-version.mjs",
+    "verify:disclosure": "node ../scripts/check-disclosure.mjs",
     "verify:comments": "node ../scripts/check-no-source-comments.mjs",
-    "prepublishOnly": "npm run verify:comments"
+    "check:public-source": "node ../scripts/check-public-source.mjs cli runtime scripts",
+    "prepublishOnly": "npm run check:public-source && npm run verify:version && npm run verify:disclosure && npm run verify:comments && node scripts/githead.mjs stamp",
+    "postpublish": "node scripts/githead.mjs clear"
   },
   "devDependencies": {
     "@eventium/agent-runtime": "file:../runtime",

@@ -6,8 +6,8 @@
  * `plan` was already in the `AgentEvent` union and already written into
  * session checkpoints — and **nothing ever emitted one**. The type, the
  * persistence and (after a recent change) the panel's renderer all existed for
- * an event that could not occur. Found by checking whether the UI work I had
- * just done would ever run.
+ * an event that could not occur. Found by checking whether the renderer
+ * would ever run.
  *
  * ## Why a tool rather than parsing prose
  *

@@ -9,10 +9,10 @@
  * resumable by the other.
  *
  * The four directions involving Apex Web are not here and must not be
- * inferred from these passing: they need `/v1/` (behind blocker #0, measured
+ * inferred from these passing: they need `/v1/` (measured
  * 2026-11-25: every operation 403s for a real API key) and an authenticated
- * browser session (owner-exclusive). An absent test is recorded as absent in
- * `devtools/docs/CROSS-SURFACE-ACCEPTANCE.md` rather than left to look like
+ * interactive browser session. An absent test is recorded as absent in
+ * the cross-surface acceptance document rather than left to look like
  * coverage.
  */
 

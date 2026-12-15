@@ -17,7 +17,7 @@
  *
  * `completed` renders as **`ended`**, dimmed, never green. A discovery row
  * cannot say whether the work SUCCEEDED -- the document carries no `error`
- * field, so Phase 5's own derivation table reads `TERMINAL` + `cancelled:false`
+ * field, so the server's own derivation table reads `TERMINAL` + `cancelled:false`
  * as "completed OR failed". Rendering that green would reintroduce the
  * invented-success bug in the presentation layer, where no parser test looks.
  */
@@ -92,7 +92,7 @@ describe('the exit code each outcome earns', () => {
   });
 
   it('exits 75 on unreachable, because THAT one is transient here', () => {
-    // The shared edge proxy is CPU-starved and returns intermittent 502s, so
+    // An edge proxy can return intermittent 502s, so
     // this is the outcome a retry can actually fix.
     const v = describeRemoteOutcome({ kind: 'unreachable', detail: 'bad gateway', attempts: 3 });
     expect(v.exitCode).toBe(75);
@@ -185,7 +185,7 @@ describe('the status word, where an invented success would hide', () => {
     );
   });
 
-  it('distinguishes all six owner statuses from one another', () => {
+  it('distinguishes all six session statuses from one another', () => {
     // Set-equality on the RENDERED words: two statuses collapsing to one word
     // would make a developer unable to tell, for example, awaiting-approval
     // from running -- which is the state the approval field was added for.
@@ -199,7 +199,7 @@ describe('the status word, where an invented success would hide', () => {
     // CORRECTED from asserting the exact string `no execution`, which this test
     // had PINNED.
     //
-    // Phase 5 verified on both backend paths that a request with zero durable
+    // Verified on both backend paths: a request with zero durable
     // events is excluded from the discovery join, so ABSENT is emitted both
     // when no request ever existed AND when one registered and died before
     // persisting anything. A client cannot tell those apart. POST is correct
@@ -208,9 +208,9 @@ describe('the status word, where an invented success would hide', () => {
     //
     // Asserted as a property rather than a string, so the next rewording is
     // free and the claim stays guarded.
-    // `idle` added from Phase 2's publication obligation, which states the
-    // rendering rule as: ABSENT must read "not attached", never "no execution"
-    // / "nothing ran" / "idle". My guard had the first two classes and not
+    // `idle` added from the published contract's rendering rule, which
+    // states: ABSENT must read "not attached", never "no execution"
+    // / "nothing ran" / "idle". This guard first had the first two classes and not
     // `idle` -- which belongs precisely because it reads as *fine* while
     // describing the execution's history rather than the client's relationship
     // to it. One of those is knowable from ABSENT and the other is not.

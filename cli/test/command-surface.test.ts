@@ -4,17 +4,17 @@
  *
  * ## Why this file exists
  *
- * The owner's R1 directive requires that every advertised command, option
- * and flag be accounted for before acceptance, with "an automated coverage
+ * The release requirement is that every advertised command, option
+ * and flag be accounted for before acceptance, with an automated coverage
  * guard that detects newly introduced commands, subcommands or options
- * without corresponding acceptance coverage" — using "actual inventory
- * equality rather than hardcoded command counts".
+ * without corresponding acceptance coverage — using actual inventory
+ * equality rather than hardcoded command counts.
  *
  * So the inventory is DERIVED from `COMMANDS` in `main.ts`, and three
  * independent surfaces are compared against it: the help text a user reads,
  * the acceptance matrix a tester follows, and this suite. A hardcoded count
  * would pass while a new command went untested, which is the failure the
- * directive names.
+ * requirement names.
  *
  * ## The defect that prompted the permission-mode half
  *

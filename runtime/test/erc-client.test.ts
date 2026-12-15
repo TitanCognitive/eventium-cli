@@ -87,7 +87,7 @@ describe('ERC-02 §3 — nothing is sent before a negotiated handshake', () => {
   });
 });
 
-describe('ERC-02 §4 — the reads are a faithful facade over the R1 transport', () => {
+describe('ERC-02 §4 — the reads are a faithful facade over the released transport', () => {
   // Delegation proven by equality with the wrapped function under the same
   // stub, so the test cannot drift from the /v1 mapping it does not re-encode.
   it('sessionsList === fetchProjectSessions', async () => {

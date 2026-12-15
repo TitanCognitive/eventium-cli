@@ -1,12 +1,12 @@
 /**
- * R1X-089 — the byte ceiling's relation to the model catalogue.
+ * The byte ceiling's relation to the model catalogue.
  *
- * ## The row, and why the repair is not the one that was proposed
+ * ## The finding, and why the repair is not the one that was proposed
  *
  * `advice.ts` asserted, in a comment, *"the ceiling sits above the widest routed
  * context window, so this cannot refuse a turn any model would have accepted"* —
- * with nothing beside it. Recorded FAIL by Phase 7 and independently re-read by
- * Phase 2. **The worse half was that it said the same thing to the USER:** "This
+ * with nothing beside it. Recorded as a failure and independently
+ * re-read. **The worse half was that it said the same thing to the USER:** "This
  * turn was larger than any model could accept."
  *
  * The proposed remedy was to assert `ceiling >= max(context_window)`. That is
@@ -20,20 +20,20 @@
  *     not a catalogue this client defines.
  *
  * Both operands are server-side. The invariant is real and worth guarding — in
- * the lane that holds them. Routed to the API lane.
+ * the component that holds them, which is the API server.
  *
  * It would also have been unsound here even if the operands existed:
  * `types.ts:140` makes `context_window` **optional**, so `max()` silently skips
- * every model lacking it, and those are the models most likely to be new. Phase
- * 7 flagged that hazard and Phase 2 confirmed it independently.
+ * every model lacking it, and those are the models most likely to be new. That
+ * hazard was flagged in review and confirmed independently.
  *
  * **So the repair is to stop making the claim, not to guard it.** This file
  * pins that it stays stopped.
  *
- * ## Acceptance condition, from Phase 7, met
+ * ## Acceptance condition, met
  *
  * > "An assertion added without a mutation check is indistinguishable from a
- * > comment that compiles" — which is the defect this row records, so an
+ * > comment that compiles" — which is the defect this finding records, so an
  * > unverified repair reproduces it in a new form.
  *
  * Mutation-verified: restoring the original claim to either the comment or the
@@ -59,7 +59,7 @@ const UNSUBSTANTIABLE = [
   /exceeds every model/i,
 ];
 
-describe('R1X-089 — the client makes no claim it cannot substantiate', () => {
+describe('the client makes no claim it cannot substantiate', () => {
   it('still produces advice for TURN_TOO_LARGE, so the rest is not vacuous', () => {
     // THE VACUITY GUARD. Deleting the case would satisfy every "must not say"
     // assertion below while removing a message developers rely on. That is the
@@ -116,7 +116,7 @@ describe('R1X-089 — the client makes no claim it cannot substantiate', () => {
     expect(ADVICE_SRC).toContain('THIS CLIENT HOLDS NEITHER OPERAND');
     expect(ADVICE_SRC).toMatch(/OPTIONAL/);
     // And the premise of the hazard, asserted against the type rather than
-    // trusted from a peer's message: the field really is optional.
+    // taken on trust: the field really is optional.
     expect(TYPES_SRC).toMatch(/context_window\?:\s*number/);
   });
 
@@ -130,7 +130,7 @@ describe('R1X-089 — the client makes no claim it cannot substantiate', () => {
   it('has no byte-ceiling constant to compare against, and says so', () => {
     // The forward guard. If a ceiling is ever introduced into this package then
     // one operand becomes local, the calculus changes, and this file's
-    // reasoning is stale — so fail and make someone revisit R1X-089 rather than
+    // reasoning is stale — so fail and make someone revisit it rather than
     // leaving a note that no longer applies.
     const ceiling = /\b(?:MAX_TURN_BYTES|TURN_BYTE_CEILING|BYTE_CEILING|MAX_REQUEST_BYTES)\b/;
     expect(ceiling.test(ADVICE_SRC)).toBe(false);

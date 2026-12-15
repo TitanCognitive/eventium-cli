@@ -14,10 +14,10 @@
  * verified.
  *
  * The general shape — an instrument that produced no output being read as
- * evidence about the thing it was pointed at — is the same one that cost me
+ * evidence about the thing it was pointed at — is the same one that cost
  * an afternoon diagnosing a WSL "stall" that was really a command never
- * executing. Phase 7 has catalogued eight or nine instances of it across the
- * programme today.
+ * executing. Eight or nine instances of it have been catalogued across this
+ * project.
  */
 
 import { promises as fs } from 'node:fs';

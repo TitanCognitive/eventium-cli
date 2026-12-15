@@ -488,3 +488,204 @@ export function mergeCodexToml(
 
   return { text: emit(out), outcome: 'updated' };
 }
+
+// ---------------------------------------------------------------------------
+// Inspection — read-only, for `eventium memory clients` and the status summary
+// ---------------------------------------------------------------------------
+//
+// These answer "what is the state of the eventium entry in this file?" without
+// touching disk or throwing. A malformed file is REPORTED as malformed, never
+// an exception — the status view wants to show the problem, not abort on it.
+
+/** The state of the eventium MCP entry within one config file. */
+export type InstallState = 'absent' | 'managed' | 'foreign' | 'malformed';
+
+export interface InstallInspection {
+  readonly state: InstallState;
+  /** The configured endpoint URL, when a managed or foreign entry is present. */
+  readonly url?: string;
+  /** Count of OTHER MCP servers/tables in the file (context; 0 when none/malformed). */
+  readonly otherServers: number;
+  /** Parse-error detail when `state === 'malformed'`. */
+  readonly detail?: string;
+}
+
+/** Inspect the eventium entry in a JSON `mcpServers` config. Never throws. */
+export function inspectJsonMcpServer(existing: string | null): InstallInspection {
+  const trimmed = (existing ?? '').trim();
+  if (trimmed === '') return { state: 'absent', otherServers: 0 };
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch (error) {
+    return { state: 'malformed', otherServers: 0, detail: error instanceof Error ? error.message : String(error) };
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { state: 'malformed', otherServers: 0, detail: 'the top level is not a JSON object' };
+  }
+
+  const root = parsed as Record<string, unknown>;
+  const serversRaw = root.mcpServers;
+  if (serversRaw !== undefined && (serversRaw === null || typeof serversRaw !== 'object' || Array.isArray(serversRaw))) {
+    return { state: 'malformed', otherServers: 0, detail: '"mcpServers" is present but is not an object' };
+  }
+  const servers = (serversRaw as Record<string, unknown> | undefined) ?? {};
+  const otherServers = Object.keys(servers).filter((k) => k !== EVENTIUM_MCP.serverKey).length;
+
+  const entry = servers[EVENTIUM_MCP.serverKey];
+  if (entry === undefined) return { state: 'absent', otherServers };
+
+  const url =
+    typeof entry === 'object' && entry !== null && !Array.isArray(entry) && typeof (entry as Record<string, unknown>).url === 'string'
+      ? ((entry as Record<string, unknown>).url as string)
+      : undefined;
+  return { state: isManagedJsonEntry(entry) ? 'managed' : 'foreign', otherServers, ...(url ? { url } : {}) };
+}
+
+/** A Codex `[mcp_servers.<name>]` header, capturing the server name. */
+const CODEX_SERVER_HEADER = /^\s*\[\s*mcp_servers\s*\.\s*(?:"([^"]*)"|([A-Za-z0-9_-]+))\s*\]\s*(?:#.*)?$/;
+
+/** Inspect the eventium table in a Codex `config.toml`. Never throws. */
+export function inspectCodexToml(existing: string | null): InstallInspection {
+  const rawSource = existing ?? '';
+  const body = rawSource.charCodeAt(0) === 0xfeff ? rawSource.slice(1) : rawSource;
+  if (body.trim() === '') return { state: 'absent', otherServers: 0 };
+
+  const lines = body.split(/\r?\n/);
+  const otherNames = new Set<string>();
+  for (const line of lines) {
+    const m = CODEX_SERVER_HEADER.exec(line);
+    const name = m?.[1] ?? m?.[2];
+    if (name !== undefined && name !== EVENTIUM_MCP.serverKey) otherNames.add(name);
+  }
+  const otherServers = otherNames.size;
+
+  const eventiumHeaders = lines.map((l, i) => (EVENTIUM_TOML_HEADER.test(l) ? i : -1)).filter((i) => i >= 0);
+  if (eventiumHeaders.length === 0) return { state: 'absent', otherServers };
+  if (eventiumHeaders.length > 1) {
+    return { state: 'malformed', otherServers, detail: `the [mcp_servers.eventium] table appears ${eventiumHeaders.length} times` };
+  }
+
+  const start = eventiumHeaders[0]!;
+  let end = lines.length;
+  for (let i = start + 1; i < lines.length; i++) {
+    if (TOML_HEADER.test(lines[i]!)) {
+      end = i;
+      break;
+    }
+  }
+  const tableLines = lines.slice(start, end);
+  const urlLine = tableLines.find((l) => /^\s*url\s*=/.test(l));
+  const url = urlLine ? (urlLine.match(/"([^"]*)"/)?.[1] ?? urlLine.match(/'([^']*)'/)?.[1]) : undefined;
+  return { state: isManagedTomlTable(tableLines) ? 'managed' : 'foreign', otherServers, ...(url ? { url } : {}) };
+}
+
+// ---------------------------------------------------------------------------
+// Removal — the inverse of the merge, with the SAME never-clobber discipline
+// ---------------------------------------------------------------------------
+//
+// Removal touches only the eventium entry, and only when it is one this tool
+// wrote (carries the managed marker) — unless `--force` is given. A same-named
+// server the user created is NEVER deleted silently: that is `refused-foreign`,
+// the mirror of the merge's collision refusal. A malformed file is refused too,
+// never rewritten. Every other server/table/comment is preserved byte-for-byte.
+
+export type RemoveOutcome = 'removed' | 'absent' | 'refused-foreign' | 'refused-malformed';
+
+export interface RemoveResult {
+  /** The text to write. Absent for every outcome but `removed`. */
+  readonly text?: string;
+  readonly outcome: RemoveOutcome;
+  /** Explanation for a refusal. */
+  readonly detail?: string;
+}
+
+/** Remove the eventium server from a JSON `mcpServers` config, preserving the rest. */
+export function removeJsonMcpServer(existing: string | null, _fileLabel: string, opts: MergeOptions = {}): RemoveResult {
+  const rawSource = existing ?? '';
+  const trimmed = rawSource.trim();
+  if (trimmed === '') return { outcome: 'absent' };
+
+  const hadBom = rawSource.charCodeAt(0) === 0xfeff;
+  const eol = detectEol(rawSource);
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch (error) {
+    return { outcome: 'refused-malformed', detail: error instanceof Error ? error.message : String(error) };
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { outcome: 'refused-malformed', detail: 'the top level is not a JSON object' };
+  }
+  const root = parsed as Record<string, unknown>;
+  const serversRaw = root.mcpServers;
+  if (serversRaw !== undefined && (serversRaw === null || typeof serversRaw !== 'object' || Array.isArray(serversRaw))) {
+    return { outcome: 'refused-malformed', detail: '"mcpServers" is present but is not an object' };
+  }
+  const servers = (serversRaw as Record<string, unknown> | undefined) ?? {};
+  const entry = servers[EVENTIUM_MCP.serverKey];
+  if (entry === undefined) return { outcome: 'absent' };
+
+  // Never delete a same-named server the user created, unless forced.
+  if (!isManagedJsonEntry(entry) && opts.force !== true) {
+    return {
+      outcome: 'refused-foreign',
+      detail: `a server named "${EVENTIUM_MCP.serverKey}" that Eventium did not create (no ${MANAGED_MARKER} marker)`,
+    };
+  }
+
+  const indent = detectJsonIndent(rawSource);
+  const nextServers = { ...servers };
+  delete nextServers[EVENTIUM_MCP.serverKey];
+  // Keep the `mcpServers` key even when it becomes empty: only the eventium
+  // entry is ours to touch, and removing the container would be a second edit.
+  const nextRoot = { ...root, mcpServers: nextServers };
+  const serialized = JSON.stringify(nextRoot, null, indent).replace(/\n/g, eol);
+  return { text: `${hadBom ? '﻿' : ''}${serialized}${eol}`, outcome: 'removed' };
+}
+
+/** Remove the eventium table from a Codex `config.toml`, preserving the rest. */
+export function removeCodexToml(existing: string | null, _fileLabel: string, opts: MergeOptions = {}): RemoveResult {
+  const rawSource = existing ?? '';
+  const hadBom = rawSource.charCodeAt(0) === 0xfeff;
+  const eol = detectEol(rawSource);
+  const body = hadBom ? rawSource.slice(1) : rawSource;
+  if (body.trim() === '') return { outcome: 'absent' };
+
+  const lines = body.split(/\r?\n/);
+  const emit = (text: string): string => `${hadBom ? '﻿' : ''}${text.replace(/\n/g, eol)}`;
+
+  const eventiumHeaders = lines.map((l, i) => (EVENTIUM_TOML_HEADER.test(l) ? i : -1)).filter((i) => i >= 0);
+  if (eventiumHeaders.length === 0) return { outcome: 'absent' };
+  if (eventiumHeaders.length > 1) {
+    return { outcome: 'refused-malformed', detail: `the [mcp_servers.eventium] table appears ${eventiumHeaders.length} times` };
+  }
+
+  const start = eventiumHeaders[0]!;
+  let end = lines.length;
+  for (let i = start + 1; i < lines.length; i++) {
+    if (TOML_HEADER.test(lines[i]!)) {
+      end = i;
+      break;
+    }
+  }
+  const tableLines = lines.slice(start, end);
+  if (!isManagedTomlTable(tableLines) && opts.force !== true) {
+    return {
+      outcome: 'refused-foreign',
+      detail: `a [mcp_servers.${EVENTIUM_MCP.serverKey}] table that Eventium did not create (no ${MANAGED_MARKER_TOML} marker)`,
+    };
+  }
+
+  const beforePart = lines.slice(0, start).join('\n').replace(/\s*$/, '');
+  const afterPart = lines.slice(end).join('\n').replace(/^\s*/, '');
+  let out = beforePart;
+  if (beforePart !== '' && afterPart !== '') out += '\n\n';
+  out += afterPart;
+  out = out.replace(/\s*$/, '');
+  // A file that held only our table becomes empty — left as a 0-byte file, not
+  // deleted: deleting a config the developer still owns is not ours to do.
+  return { text: emit(out === '' ? '' : `${out}\n`), outcome: 'removed' };
+}

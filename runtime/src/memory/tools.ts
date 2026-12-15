@@ -48,12 +48,10 @@ import type { CredentialKind } from '../transport/credentials.js';
 import type { Tool, ToolRisk } from '../types.js';
 
 /**
- * Which MCP lane this client should be presenting a credential to — OPEN.
+ * Which MCP lane this client should be presenting a credential to.
  *
- * Phase 2 measured the two lanes and asked Phase 3 which one the CLI and the
- * extension should use. Recorded here rather than in a message, because the
- * answer decides what `memoryTools` is called with and this is where that is
- * decided.
+ * The server has two lanes. Recorded here because the answer decides what
+ * `memoryTools` is called with and this is where that is decided.
  *
  * ```
  * developer lane   X-Api-Key + an `mcp_user_roles` row for that key's account
@@ -61,79 +59,91 @@ import type { Tool, ToolRisk } from '../types.js';
  *                  from signed claims (how the browser playgrounds work)
  * ```
  *
- * **Phase 3's recommendation: the DEVELOPER lane, and it needs NO API
- * change.** Both surfaces already hold an API key, `McpClient` already
- * supports `X-Api-Key`, and the grant path already exists — **verified
- * first-hand in `Eventium_API-combined` on 2026-12-02**, not relayed:
+ * **The DEVELOPER lane is the one to use, and it needs NO API change.** Both
+ * surfaces already hold an API key, `McpClient` already supports `X-Api-Key`,
+ * and the grant path already exists:
  *
  * ```
- * POST   /api/developer/sandbox/external-access   @require_user   enables
- * GET    /api/developer/sandbox/external-access   @require_user   reads, writes nothing
- * DELETE /api/developer/sandbox/external-access   @require_user   revokes
+ * POST   /api/developer/sandbox/external-access   enables
+ * GET    /api/developer/sandbox/external-access   reads, writes nothing
+ * DELETE /api/developer/sandbox/external-access   revokes
  *
- * ## 🔴 CORRECTED 2026-12-02: "session-authenticated" was too narrow
+ * schema_version: eventium.developer.external-access.v1
+ * ```
+ *
+ * ## The grant path is not browser-only
  *
  * This note previously called the grant path session-authenticated, which
- * implied a browser was required. `@require_user` resolves through
- * `_resolve_request_user`, which has an `X-Api-Key` branch -- so a CLI holding
- * an API key authenticates this route. Measured by running it: the refusal was
- * a 403 from the Atlas ENTITLEMENT gate, not a 401, which is only reachable
- * past authentication.
+ * implied a browser was required. The server's identity check also accepts
+ * an `X-Api-Key` -- so a CLI holding an API key authenticates this route.
+ * Measured by running it: the refusal was a 403 from the Atlas ENTITLEMENT
+ * gate, not a 401, which is only reachable past authentication.
  *
- * The practical conclusion survives but the mechanism was wrong, and the
- * difference matters: `_enforce_paid_key_limits` and `_authorize_api_key_request`
- * run ONLY inside that API-key branch, while the cookie branch returns before
- * both. So an entitled account can self-serve this from the CLI, an unentitled
- * one cannot, and a browser session is subject to neither gate here. The last
- * of those three is read from `app.py` and NOT measured -- driving an
- * authenticated browser session is owner-exclusive on this stack.
- * schema_version: eventium.developer.external-access.v1
- * developer_sandbox.py:603  self._write_authority(user_id, self.issue_durable_grant())
- *                           -- UNCONDITIONAL, no flag consulted
- * tests/test_developer_external_access.py  incl.
- *   test_enabling_writes_durable_on_both_rows
- *   test_enabling_grants_the_narrow_role_never_admin
- *   test_revoking_deactivates_the_role_and_is_audited
- * ```
+ * So an entitled account can self-serve this from the CLI and an unentitled
+ * one cannot. Enabling writes the grant unconditionally; no further flag is
+ * consulted.
  *
  * The product lane, by contrast, would need an endpoint minting an assertion
  * for a non-browser caller, which does not exist.
  *
- * ## 🔴 Two corrections worth keeping, because I propagated one of them
+ * ## A search shaped for a flag does not describe the system
  *
- * Phase 1 measured `grant_developer_key_authority=True` and found only test
- * call sites, concluding no production path grants the row. **That search was
- * shaped for the flag; the live path calls the writer directly** and never
- * passes it — `_write_authority` has two call sites, and `:603` is
- * unconditional. Same error class as my own seven-tool sweep: a pattern
- * shaped for the expected phrasing, reported as a statement about the system.
+ * An earlier reading concluded that no production path grants the row,
+ * because a search for the grant flag found only test call sites. **That
+ * search was shaped for the flag; the live path calls the writer directly**
+ * and never passes it. A pattern shaped for the expected phrasing must not be
+ * reported as a statement about the system.
  *
- * And I made it worse in the retelling. Their claim was *"no code path
- * creates that row"*; I restated it to two phases as *"no account can obtain
- * that row"*, which is stronger and was never measured — rows could have been
- * provisioned administratively, and Phase 1 themselves later showed that
- * absence from `supabase/migrations/` is not absence in production
- * (`atlas_api_access` has CREATE=0 tracked and 185 live rows). **A received
- * measurement must not gain strength when it is passed on.**
+ * And *"no code path creates that row"* is a weaker claim than *"no account
+ * can obtain that row"*, which was never measured — rows can be provisioned
+ * administratively, and absence from the tracked schema is not absence in
+ * production. **A received measurement must not gain strength when it is
+ * passed on.**
  *
- * **What is NOT yet settled, and why the default here is unchanged.** That
- * an OAuth bearer reaches neither lane is Phase 2's source measurement,
- * relayed. This lane's own evidence is that `doctor` saw **both** credentials
- * refused 401 — which cannot separate *"Bearer matches no lane"* from
- * *"neither credential is granted"*. Flipping the preference on the stronger
- * reading would encode an unmeasured contract, so the capability is added
- * and the default is left alone until either the grant lands or the lane
- * choice is confirmed.
+ * **SETTLED 2026-12-11: the lane is the DEVELOPER lane, and the callers now
+ * choose it.** The open question above was whether a refusal distinguished "wrong
+ * header" from "missing grant" — the grant landing settled it. Measured against
+ * production with a registered developer key: `eventium mcp access status` reads
+ * `enabled`, a dev-lane `memory_recall` returns real memories, and the OAuth
+ * memory token is refused 401 on the same host in the same minute. So the PRODUCT
+ * lane (the memory token) is unsatisfiable from these clients — it wants a signed
+ * `X-Eventium-MCP-Assertion` no browser-less client can mint — and the DEVELOPER
+ * lane (API key) is the one that works. The default `kind` below stays
+ * `oauth-token` (a conservative default for a hypothetical caller that passes
+ * none), but the real callers now pass the API key explicitly via
+ * `memoryCredential()` below. Acceptance of the agent-loop memory path end to end
+ * is still UNMEASURED — it needs `/api/dev/agent/turn` deployed to run a turn —
+ * but the transport and the lane choice are measured.
  */
 export const MEMORY_LANE_NOTE =
-  'MCP lane for the CLI/extension is unsettled; Phase 3 recommends the developer ' +
-  'lane (X-Api-Key + mcp_user_roles), which needs NO API change: the grant path ' +
-  'POST /api/developer/sandbox/external-access exists and is tested. It accepts an ' +
-  'API KEY, not only a browser session -- but on an unentitled account the Atlas ' +
-  'entitlement gate refuses first (403, measured on production 2026-12-02), so the ' +
-  'CLI cannot self-serve the grant today. Default here stays oauth-token until the ' +
-  'grant is held, because both credentials are currently refused and that cannot ' +
-  'distinguish a wrong header from a missing grant.';
+  'MCP lane for the CLI/extension is SETTLED (2026-12-11): the DEVELOPER lane ' +
+  '(API key in X-Api-Key + the account mcp_user_roles grant). Measured on ' +
+  'production — a registered dev key reaches Atlas memory while the OAuth memory ' +
+  'token is refused 401, because the product lane needs a signed assertion a ' +
+  'browser-less client cannot mint. Callers choose the credential via ' +
+  'memoryCredential(), which prefers the API key and falls back to the memory ' +
+  'token only so a refusal still names what was tried.';
+
+/**
+ * Which credential the CLI/extension should present to the memory lane, and in
+ * which header.
+ *
+ * Prefers the API key (the DEVELOPER lane, `X-Api-Key`) — see `MEMORY_LANE_NOTE`
+ * for why the product lane is unsatisfiable here. The OAuth memory token is the
+ * fallback ONLY so a refusal still names a credential that was tried, rather than
+ * silently reporting "no memory". Returns null when neither exists — the ordinary
+ * unauthenticated state, distinct from "tried and refused".
+ */
+export function memoryCredential(opts: {
+  apiKey?: string | undefined;
+  memoryToken?: string | undefined;
+}): { token: string; kind: CredentialKind } | null {
+  const apiKey = opts.apiKey?.trim();
+  if (apiKey) return { token: apiKey, kind: 'api-key' };
+  const memoryToken = opts.memoryToken?.trim();
+  if (memoryToken) return { token: memoryToken, kind: 'oauth-token' };
+  return null;
+}
 
 /**
  * Where a developer actually obtains the MCP developer-lane grant.
@@ -141,11 +151,11 @@ export const MEMORY_LANE_NOTE =
  * Exported so the CLI and the extension can point at it rather than each
  * hardcoding a URL, and so there is one place to change if it moves.
  *
- * **The gap is DISCOVERY, not capability.** Phase 2 measured the console
- * frontend referencing `external-access` in **zero** files, against a control
+ * **The gap is DISCOVERY, not capability.** The console frontend was
+ * measured referencing `external-access` in **zero** files, against a control
  * of three files referencing `developer/sandbox` — so the endpoint is
- * reachable today only by someone who already knows the URL. That is exactly
- * the bar the owner set: no undocumented internal intervention.
+ * reachable today only by someone who already knows the URL. The bar is
+ * that a developer needs no undocumented internal intervention.
  */
 export const DEVELOPER_EXTERNAL_ACCESS_PATH = '/api/developer/sandbox/external-access';
 
@@ -175,6 +185,24 @@ const MEMORY_RISK: Readonly<Record<string, ToolRisk>> = {
 
 /** Tools this client will register, if the server offers them. */
 export const MEMORY_TOOL_NAMES: readonly string[] = Object.keys(MEMORY_RISK);
+
+/**
+ * Memory tools the server ADVERTISES but an OAuth-login credential can never
+ * invoke, so they are NOT registered for the model. `memory_persist` is gated
+ * on `atlas.rule.write`, which the server maps to the unprefixed
+ * `rule.write` scope; the OAuth issuer refuses `rule.write` as
+ * invalid_scope. It is grantable only administratively,
+ * a lane this client never uses. `tools/list` is scope-blind and offers it to
+ * every authenticated caller regardless, so without this exclusion the model
+ * would pick it and 403. CLIENT WORKAROUND; the real fix is server-side
+ * scope-aware `tools/list` filtering.
+ */
+export const UNREGISTERED_OAUTH_MEMORY_TOOLS: ReadonlySet<string> = new Set(['memory_persist']);
+
+/** The memory tools actually registered for the model: offered AND invokable. */
+export const REGISTERED_MEMORY_TOOL_NAMES: readonly string[] = MEMORY_TOOL_NAMES.filter(
+  (name) => !UNREGISTERED_OAUTH_MEMORY_TOOLS.has(name),
+);
 
 export interface MemoryToolsResult {
   /** Registerable tools. Empty when memory is unavailable for any reason. */
@@ -208,7 +236,7 @@ export async function memoryTools(options: {
    * send `Authorization: Bearer`** — `McpClient`'s `kind` defaults to the
    * OAuth header when omitted, and every caller omitted it.
    *
-   * Phase 2 measured the two MCP lanes on 2026-11-29: the developer lane
+   * The two MCP lanes were measured on 2026-11-29: the developer lane
    * takes an API key in `X-Api-Key` plus an `mcp_user_roles` row, and the
    * product lane takes a server-minted `X-Eventium-MCP-Assertion` whose
    * identity comes only from signed claims. **An OAuth bearer is neither
@@ -234,7 +262,7 @@ export async function memoryTools(options: {
    * without one — but every tool CALL the agent later makes (recall/store) is a
    * memory operation, and the server resolves no project from the credential,
    * so a call with no project configured fails with "Canonical … headers are
-   * required" (confirmed from source, Phase 1 + Phase 2, 2026-12-05). Pass it
+   * required" (confirmed against the server implementation, 2026-12-05). Pass it
    * so the registered tools actually work. Must be a UUID.
    */
   projectId?: string;
@@ -259,7 +287,7 @@ export async function memoryTools(options: {
 
   let discovered: McpToolDescriptor[];
   try {
-    await client.initialize(options.signal);
+    // No explicit handshake: listTools() makes one only if the server asks.
     discovered = await client.listTools(options.signal);
   } catch (error) {
     return {
@@ -268,20 +296,23 @@ export async function memoryTools(options: {
       // WHICH HEADER WAS PRESENTED, named in the failure. A refusal that does
       // not say which credential kind it refused cannot distinguish a wrong
       // header from a missing grant -- and those have completely different
-      // remedies (change the lane, versus ask for an account grant). This
-      // lane spent a session unable to tell them apart.
+      // remedies (change the lane, versus ask for an account grant). Without
+      // the header named, the two cannot be told apart.
       unavailableReason: `${error instanceof Error ? error.message : String(error)} (presented as ${
         (options.kind ?? 'oauth-token') === 'api-key' ? 'X-Api-Key' : 'Authorization: Bearer'
       })`,
     };
   }
 
-  // Only the memory tools, by name. The same endpoint exposes structure tools
-  // that belong to the product lane and that a developer credential is not
-  // entitled to — registering them would hand the model tools whose every
-  // call is refused, and a model given a failing tool retries it.
+  // Only the memory tools, by name — and not the ones an OAuth credential can
+  // never invoke (UNREGISTERED_OAUTH_MEMORY_TOOLS, e.g. memory_persist). The
+  // same endpoint also exposes product-lane structure tools a developer
+  // credential is not entitled to; registering any unreachable tool hands the
+  // model one whose every call is refused, and a model given a failing tool
+  // retries it. tools/list is scope-blind, so this client-side filter is the
+  // workaround (the real fix is server-side scope-aware listing).
   const tools = discovered
-    .filter((descriptor) => descriptor.name in MEMORY_RISK)
+    .filter((d) => d.name in MEMORY_RISK && !UNREGISTERED_OAUTH_MEMORY_TOOLS.has(d.name))
     .map((descriptor) => wrapMcpTool(client, descriptor, MEMORY_RISK[descriptor.name]));
 
   if (tools.length === 0) {

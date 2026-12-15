@@ -3,19 +3,19 @@
  *
  * ## Why this is reachable when reattach is not
  *
- * `POST /v1/requests/<uuid:request_id>/cancel` is in the DEPLOYED route table
- * (`13c02c4:backend/eventium_v1.py`), and a transferable reattach handle
- * carries a `request_id`. So the owner's requirement 6 — explicit cancellation
+ * `POST /v1/requests/<uuid:request_id>/cancel` is in the DEPLOYED route
+ * table, and a transferable reattach handle
+ * carries a `request_id`. So requirement 6 — explicit cancellation
  * distinguished from transport disconnection — has a `/v1` product path with no
  * prerequisites.
  *
  * It is the only WRITE this client makes on the `/v1` surface, and it is a user
- * stopping their own work: `_bound_request` is lookup-plus-authorize, so a
+ * stopping their own work: the server's request binding is lookup-plus-authorize, so a
  * caller can only cancel an execution they already hold.
  *
  * ## The two statuses, and why the second is a trap
  *
- * Read from the handler (`Eventium_Apex-phase5/eventium_apex/api/v1.py:3012`):
+ * Read from the Apex service's cancel handler:
  *
  * ```py
  * status = "cancelled" if cancelled else "completed"

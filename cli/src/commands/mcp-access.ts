@@ -10,16 +10,15 @@
  * production for **both** credential kinds.
  *
  * The route, the writer, the revocation and the server-side tests all already
- * exist. **The gap was discovery**: Phase 2 measured the console frontend
- * referencing `external-access` in zero files against a control of three
- * referencing `developer/sandbox`, and Phase 1 measured `mcp_user_roles` as
- * empty platform-wide. So the capability was reachable only by someone who
+ * exist. **The gap was discovery**: no product surface linked to the
+ * external-access route, and no account had ever used it. So the capability
+ * was reachable only by someone who
  * already knew the URL. These three commands are this surface's half of
- * closing that; Phase 2 owns the portal page.
+ * closing that; the Developer Portal page is the other half.
  *
  * ## 🔴 Only the read is unprompted
  *
- * `developer_sandbox.py:583-588` argues the point in writing: the grant is
+ * The server's own documentation argues the point in writing: the grant is
  * *"an EXPLICIT developer action, never a side effect of loading a page…
  * granting it on page load would hand out standing authority to people who
  * never asked for an external integration."* Closing a discovery gap by making
@@ -190,17 +189,16 @@ async function changeAccess(
       //
       // 🔴 This line used to read "If this was the first grant on the
       // platform, mcp_user_roles moves 0 → 1." That is true, and it is
-      // PROGRAM STATUS POINTED AT THE WRONG AUDIENCE: it names an internal
-      // table, states an acceptance signal for this certification campaign,
+      // PROJECT STATUS POINTED AT THE WRONG AUDIENCE: it names an internal
+      // table, states an internal acceptance signal,
       // is conditional on a platform fact the developer cannot know, and
-      // there is nothing they can do with it. It is the same criterion this
-      // lane gave Phase 2 for their panel copy — a diagnostic that tells a
-      // developer about something only we can resolve is a register entry
-      // wearing a terminal's clothes.
+      // there is nothing they can do with it. The criterion applies to any
+      // user-facing copy: a diagnostic that tells a
+      // developer about something only the platform's maintainers can resolve
+      // is a status report wearing a terminal's clothes.
       //
       // The acceptance signal still matters, so it is recorded where its
-      // audience is us: `EXTERNAL_ACCESS_REACHABILITY_NOTE` in the runtime,
-      // and the "Not verified" section of the release candidate.
+      // audience is maintainers: `EXTERNAL_ACCESS_REACHABILITY_NOTE` in the runtime.
       write(
         style.dim('  Check it reached MCP with: eventium mcp tools\n'),
       );
@@ -277,12 +275,12 @@ export function adviseOnRefusal(error: ExternalAccessRefusal): string {
       // THE CONTRADICTION A DEVELOPER WILL ACTUALLY HIT, named before they
       // conclude one of the two surfaces is lying.
       //
-      // Verified at `app.py:6754-6765` by Phase 2 and corroborated here by
-      // measurement: the cookie branch of `_resolve_request_user` binds the
-      // user and returns BEFORE `_enforce_paid_key_limits` and
-      // `_authorize_api_key_request`, both of which sit in the X-Api-Key
-      // branch. So the developer portal passes neither gate and a key-holding
-      // client passes both. A green panel and this 403 are both correct, and
+      // Verified against the server implementation and corroborated here by
+      // measurement: the entitlement gate and the key-authorization gate
+      // both apply to requests authenticated with X-Api-Key, and not to
+      // requests authenticated with a browser session. So the developer
+      // portal passes through neither gate and a key-holding
+      // client passes through both. A green panel and this 403 are both correct, and
       // without this sentence the only available conclusion is that one of
       // them is broken -- which sends someone to debug a product that is
       // working as designed.

@@ -24,13 +24,13 @@
  *
  * ## Status of `items` for the current two routes
  *
- * **Source-corroborated, not measured.** Phase 2 read the handlers
- * (`resources.py:2910`, and the generic `collection()` view that registers
+ * **Source-corroborated, not measured.** The server's handlers were read
+ * (the workspace listing, and the generic collection view that registers
  * `/api/projects` and five siblings). It has NOT been seen on the wire: the
  * Atlas entitlement gate refuses this credential — measured live
  * 2026-11-28T00:16:42Z, `"Refused. Atlas access required"` — before any body is
- * returned. Attribution kept separate deliberately: this session measured the
- * refusal, Phase 2 read the source. Neither alone is a live body.
+ * returned. The two kinds of evidence are kept separate deliberately: the
+ * refusal was measured, the shape was read from source. Neither alone is a live body.
  */
 
 import { readFileSync } from 'node:fs';

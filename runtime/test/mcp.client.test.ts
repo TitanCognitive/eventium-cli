@@ -7,10 +7,10 @@
  * from the transport's documented behaviour rather than from this client. It
  * establishes nothing whatsoever about Atlas: the hosted server's seven memory
  * tools, its authorization, and its actual responses remain **unmeasured**,
- * because reaching them needs an interactive sign-in that is owner-exclusive.
+ * because reaching them needs an interactive sign-in that a test cannot perform.
  *
  * So the honest summary is: the protocol implementation is tested; the Atlas
- * surface is not. Phase 7 holds the Atlas half in its never-exercised column
+ * surface is not. The Atlas half counts as never exercised
  * and nothing here should move it.
  *
  * The self-referential hazard is real and is the reason the fixture is built
@@ -115,6 +115,28 @@ const okInitialize = {
   },
 };
 
+const isHandshake = (request: Received): boolean =>
+  request.body.method === 'initialize' || request.body.method === 'notifications/initialized';
+
+/**
+ * A STATEFUL server: anything but the handshake, sent without the session it
+ * assigned, is refused 400 -- which is what the streamable-HTTP transport does
+ * for a missing session id. Written from that documented behaviour, not from
+ * what this client sends.
+ */
+function stateful(session: string, answer: Responder): Responder {
+  return (request, index) => {
+    if (request.body.method === 'initialize') {
+      return { json: okInitialize, headers: { 'Mcp-Session-Id': session } };
+    }
+    if (request.body.method === 'notifications/initialized') return { empty: true, status: 202 };
+    if (!('mcp-session-id' in request.headers)) {
+      return { status: 400, json: { jsonrpc: '2.0', error: { code: -32600, message: 'Bad Request: Missing session ID' } } };
+    }
+    return answer(request, index);
+  };
+}
+
 function context(signal = new AbortController().signal): ToolContext {
   return {
     workspaceRoot: process.cwd(),
@@ -147,6 +169,7 @@ describe('the canonical scope headers (developer lane)', () => {
         : { json: { jsonrpc: '2.0', id: request.body.id, result: { tools: [] } } },
     );
     const client = new McpClient({ url, token: 'tok', projectId: PID });
+    await client.listTools();
     await client.listTools();
 
     const sessions = new Set(received.map((r) => String(r.headers['x-eventium-session-id'])));
@@ -217,38 +240,40 @@ describe('the handshake', () => {
   });
 
   it('echoes the session id the server assigned on every later request', async () => {
-    const url = await start((request) =>
-      request.body.method === 'initialize'
-        ? { json: okInitialize, headers: { 'Mcp-Session-Id': 'session-abc' } }
-        : { json: { jsonrpc: '2.0', id: request.body.id, result: { tools: [] } } },
+    const url = await start(
+      stateful('session-abc', (request) => ({
+        json: { jsonrpc: '2.0', id: request.body.id, result: { tools: [] } },
+      })),
     );
 
     const client = new McpClient({ url, token: 'tok' });
     await client.listTools();
+    await client.listTools();
 
     // Dropping the session makes every later call look like a new
     // unauthenticated client.
-    const later = received.slice(1);
-    expect(later.length).toBeGreaterThan(0);
+    const later = received.slice(received.findIndex((r) => r.body.method === 'initialize') + 1);
+    expect(later.length).toBeGreaterThan(1);
     for (const entry of later) {
       expect(entry.headers['mcp-session-id'], entry.body.method as string).toBe('session-abc');
     }
   });
 
   it('follows a session id the server rotates mid-conversation', async () => {
-    const url = await start((request, index) => {
-      if (request.body.method === 'initialize') {
-        return { json: okInitialize, headers: { 'Mcp-Session-Id': 'first' } };
-      }
-      // A server may issue a new session at any point.
-      if (index === 2) {
-        return {
-          json: { jsonrpc: '2.0', id: request.body.id, result: { tools: [] } },
-          headers: { 'Mcp-Session-Id': 'second' },
-        };
-      }
-      return { json: { jsonrpc: '2.0', id: request.body.id, result: { tools: [] } } };
-    });
+    let rotated = false;
+    const url = await start(
+      stateful('first', (request) => {
+        // A server may issue a new session at any point.
+        if (!rotated) {
+          rotated = true;
+          return {
+            json: { jsonrpc: '2.0', id: request.body.id, result: { tools: [] } },
+            headers: { 'Mcp-Session-Id': 'second' },
+          };
+        }
+        return { json: { jsonrpc: '2.0', id: request.body.id, result: { tools: [] } } };
+      }),
+    );
 
     const client = new McpClient({ url, token: 'tok' });
     await client.listTools();
@@ -257,11 +282,9 @@ describe('the handshake', () => {
     expect(received.at(-1)!.headers['mcp-session-id']).toBe('second');
   });
 
-  it('initializes once however many calls follow', async () => {
-    const url = await start((request) =>
-      request.body.method === 'initialize'
-        ? { json: okInitialize }
-        : { json: { jsonrpc: '2.0', id: request.body.id, result: { tools: [] } } },
+  it('initializes once however many calls follow, on a server that needs it', async () => {
+    const url = await start(
+      stateful('s', (request) => ({ json: { jsonrpc: '2.0', id: request.body.id, result: { tools: [] } } })),
     );
 
     const client = new McpClient({ url, token: 'tok' });
@@ -270,6 +293,15 @@ describe('the handshake', () => {
     await client.listTools();
 
     expect(received.filter((entry) => entry.body.method === 'initialize')).toHaveLength(1);
+    // One refused attempt, one handshake (two requests), then three listings.
+    expect(received.map((entry) => entry.body.method)).toEqual([
+      'tools/list',
+      'initialize',
+      'notifications/initialized',
+      'tools/list',
+      'tools/list',
+      'tools/list',
+    ]);
   });
 
   it('survives a server that does not implement the initialized notification', async () => {
@@ -503,7 +535,7 @@ describe('tools wrapped for the agent', () => {
 /**
  * A stateless server, which is a supported deployment of the real one.
  *
- * `atlas_mcp/http_server.py` passes `stateless_http` and `json_response`
+ * The MCP server passes `stateless_http` and `json_response`
  * straight through to FastMCP's `streamable_http_app`, read from
  * `MCP_STATELESS_HTTP` and `MCP_JSON_RESPONSE`. Both default to false, so the
  * deployed server today assigns session ids and answers SSE — which is what
@@ -522,9 +554,9 @@ describe('tools wrapped for the agent', () => {
  */
 describe('a server that assigns no session', () => {
   it('never sends the session header, and still completes a call', async () => {
-    const url = await start((request, index) => {
+    const url = await start((request) => {
       // Deliberately no Mcp-Session-Id on any response.
-      if (index === 0) return { json: okInitialize };
+      if (request.body.method === 'initialize') return { json: okInitialize };
       if (request.body.method === 'notifications/initialized') return { empty: true };
       return {
         json: {
@@ -539,6 +571,9 @@ describe('a server that assigns no session', () => {
     const result = await client.callTool('atlas_recall', { query: 'x' });
 
     expect(result.text).toBe('stateless ok');
+    // ONE request. No handshake: against a stateless server it buys nothing,
+    // and each of its two requests is counted against the caller's allowance.
+    expect(received.map((entry) => entry.body.method)).toEqual(['tools/call']);
     // The assertion that matters: the header must be ABSENT, not empty. A
     // client sending `Mcp-Session-Id: ` would be making a claim about a
     // session it does not have, and a conforming server may reject it.
@@ -552,8 +587,8 @@ describe('a server that assigns no session', () => {
     // serverless deployment would use: no session to keep and no stream to
     // hold open. Tested together because the two flags are independent in the
     // server's config and nothing guarantees they are set together.
-    const url = await start((request, index) => {
-      if (index === 0) return { json: okInitialize };
+    const url = await start((request) => {
+      if (request.body.method === 'initialize') return { json: okInitialize };
       if (request.body.method === 'notifications/initialized') return { empty: true };
       return {
         json: {
@@ -569,5 +604,109 @@ describe('a server that assigns no session', () => {
 
     expect(tools.map((tool) => tool.name)).toEqual(['atlas_recall']);
     expect(received.some((entry) => 'mcp-session-id' in entry.headers)).toBe(false);
+  });
+});
+
+describe('no handshake unless the server asks for one', () => {
+  /*
+   * Measured on production 2026-12-16 with the published CLI 0.3.5 against the
+   * stateless hosted MCP: one `eventium memory` command moved the usage counter
+   * by 3 and wrote three rows (200, 202, 200) -- initialize, the notification
+   * and the tool call. The first two are waste there, and each is a counted
+   * request. These tests pin the request COUNT, not a status the server sends.
+   */
+  const tool = (request: Received) => ({
+    json: { jsonrpc: '2.0', id: request.body.id, result: { content: [{ type: 'text', text: 'ok' }] } },
+  });
+
+  it('three tool calls on a stateless server are three requests', async () => {
+    const url = await start((request) => (isHandshake(request) ? { json: okInitialize } : tool(request)));
+    const client = new McpClient({ url, token: 'tok' });
+    await client.callTool('t', {});
+    await client.callTool('t', {});
+    await client.callTool('t', {});
+    expect(received.map((entry) => entry.body.method)).toEqual(['tools/call', 'tools/call', 'tools/call']);
+  });
+
+  it('handshakes once when refused 400, retries once, and carries the session after', async () => {
+    const url = await start(stateful('held', tool));
+    const client = new McpClient({ url, token: 'tok' });
+    const first = await client.callTool('t', {});
+    await client.callTool('t', {});
+    expect(first.text).toBe('ok');
+    expect(received.map((entry) => entry.body.method)).toEqual([
+      'tools/call',
+      'initialize',
+      'notifications/initialized',
+      'tools/call',
+      'tools/call',
+    ]);
+    expect(received.at(-1)!.headers['mcp-session-id']).toBe('held');
+  });
+
+  it('forgets a handshake that returned no session id', async () => {
+    // Refuses the very first request once (as a stateless server restarting
+    // might), issues no session on the handshake, then answers normally.
+    let refused = false;
+    const url = await start((request) => {
+      if (request.body.method === 'initialize') return { json: okInitialize };
+      if (request.body.method === 'notifications/initialized') return { empty: true };
+      if (!refused) {
+        refused = true;
+        return { status: 404, json: { error: 'not found' } };
+      }
+      return tool(request);
+    });
+    const client = new McpClient({ url, token: 'tok' });
+    await client.callTool('t', {});
+    await client.callTool('t', {});
+    await client.callTool('t', {});
+    // The later calls are handshake-free again: no session was issued, so
+    // there is nothing the handshake established to keep.
+    expect(received.map((entry) => entry.body.method)).toEqual([
+      'tools/call',
+      'initialize',
+      'notifications/initialized',
+      'tools/call',
+      'tools/call',
+      'tools/call',
+    ]);
+  });
+
+  it('a request the server really rejects is raised after ONE handshake and ONE retry', async () => {
+    const url = await start((request) => {
+      if (request.body.method === 'initialize') return { json: okInitialize };
+      if (request.body.method === 'notifications/initialized') return { empty: true };
+      return { status: 400, json: { error: { code: 'VALIDATION_FAILED', message: 'bad argument' } } };
+    });
+    const client = new McpClient({ url, token: 'tok' });
+    await expect(client.callTool('t', {})).rejects.toBeInstanceOf(EventiumRuntimeError);
+    // Bounded: it does not loop, and it does not handshake a second time.
+    expect(received.map((entry) => entry.body.method)).toEqual([
+      'tools/call',
+      'initialize',
+      'notifications/initialized',
+      'tools/call',
+    ]);
+  });
+
+  it('a 401, a 403 or a 429 is never answered with a handshake', async () => {
+    for (const status of [401, 403, 429]) {
+      const url = await start(() => ({ status, json: { error: 'refused' } }));
+      const client = new McpClient({ url, token: 'tok' });
+      await expect(client.callTool('t', {})).rejects.toBeInstanceOf(EventiumRuntimeError);
+      expect(received.map((entry) => entry.body.method), String(status)).toEqual(['tools/call']);
+      server!.closeAllConnections();
+      await new Promise<void>((resolve) => server!.close(() => resolve()));
+      server = undefined;
+    }
+  });
+
+  it('an explicit initialize() still performs the handshake and reads serverInfo', async () => {
+    const url = await start((request) => (isHandshake(request) ? { json: okInitialize } : tool(request)));
+    const client = new McpClient({ url, token: 'tok' });
+    await client.initialize();
+    expect(client.serverInfo?.name).toBe('test-mcp');
+    expect(received.map((entry) => entry.body.method)).toEqual(['initialize', 'notifications/initialized']);
   });
 });

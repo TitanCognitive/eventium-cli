@@ -1,5 +1,5 @@
 /**
- * This client's session, in the shape Phase 5's continuity check reads.
+ * This client's session, in the shape the execution-continuity check reads.
  *
  * `inspectContinuity(before, after)` decides whether ONE runtime served a
  * session across two surfaces. The failure it exists to catch is silent
@@ -25,7 +25,7 @@
  * else, which reads as a difference between surfaces rather than a
  * difference in configuration. A scope selector is not a tenancy claim.
  *
- * Phase 5 narrowed it (`f6ada36`) rather than asking us to adapt. The
+ * The check was narrowed rather than this client adapting to it. The
  * reason that mattered is worth keeping: a fabricated `tenantId` would NOT
  * have failed — two zero-uuids compare equal, so the ownership check would
  * have reported agreement for exactly the surfaces that cannot perform it.
@@ -51,16 +51,17 @@ import type { SessionMeta } from '../types.js';
  * Structurally identical to `ObservedSession` in
  * `@eventium/execution-contracts`, declared here rather than imported.
  *
- * Not a copy for its own sake: that package lives in another phase's
- * repository on another branch, and taking a build-time dependency on it
- * would couple this runtime's build to theirs. The shape is small, it is
+ * Not a copy for its own sake: that package lives in a separate
+ * repository, and taking a build-time dependency on it
+ * would couple this runtime's build to that one. The shape is small, it is
  * checked against the real type by a one-off assignment during review, and
  * a drift shows up the moment a real observation is exchanged.
  */
 export interface ObservedSession {
   readonly sessionId: string;
-  // `pi-sandbox`, not `server-hosted`. I guessed the second half of this
-  // union from the concept rather than reading `topology.ts`, and a
+  // `pi-sandbox`, not `server-hosted`. The second half of this
+  // union was first guessed from the concept rather than read from the
+  // contract's topology definition, and a
   // typecheck against the real contract rejected it. A locally declared
   // copy of someone else's type is only as good as the reading that
   // produced it, which is why it was checked rather than assumed.

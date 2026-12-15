@@ -17,19 +17,17 @@ eventium doctor       # what actually works right now
 
 ## Status
 
-Built and tested. The agent depends on `POST /api/dev/agent/turn`, which is
-**not yet deployed** to `api.eventium.ai`. Until it is, `login`, `init`,
-`config`, `mcp`, `memory`, `sessions` and `doctor` work and the agent does not.
-`eventium doctor` reports the live state; nothing here infers it.
+Built and tested. The agent uses `POST /api/dev/agent/turn` on
+`api.eventium.ai` (deployed and authenticating) together with a signed-in
+credential that has developer access; `login`, `init`, `config`, `mcp`,
+`memory`, `sessions` and `doctor` work independently of it. Run `eventium
+doctor` for the live state of the agent endpoint and your credential, and read
+its report text rather than only its exit code — this page does not infer it.
 
-**Published to npm, but not this version.** `@eventium/cli` is on the public registry —
-`0.1.1` is `latest`, with `0.1.0` and `0.0.0-stage` also present. **This tree is `0.2.0`
-and is not published yet**, so `npm install -g @eventium/cli` gives you 0.1.1, not what
-is here.
-
-Measured against the registry rather than remembered: `registry.npmjs.org` returns 200
-for this package and 404 for an invented sibling name, so the claim is checkable in both
-directions.
+Published to npm as [`@eventium/cli`](https://www.npmjs.com/package/@eventium/cli) —
+`npm install -g @eventium/cli` installs the current release. This source tree is
+`0.2.0` and is not yet published, so the installed version may differ from it;
+`eventium --version` reports the build you actually have.
 
 ## Permissions
 

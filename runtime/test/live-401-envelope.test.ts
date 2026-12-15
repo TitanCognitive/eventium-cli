@@ -1,8 +1,8 @@
 /**
  * The app-wide missing-credential 401, in BOTH dialects, from the live hosts.
  *
- * WHY THIS FILE EXISTS. Phase 2 asked whether changing `error` from a string
- * to an object on every `@require_user` route would break installed CLI and
+ * WHY THIS FILE EXISTS. The question was whether changing `error` from a string
+ * to an object on every authenticated route would break installed CLI and
  * VS Code clients. The answer was no for the type -- the envelope branch is
  * checked first -- but yes for one thing that is easy to miss: the client's
  * ONLY source of `AUTHENTICATION_REQUIRED` was the status-shaped fallback
@@ -12,13 +12,13 @@
  * and that code keys the VS Code **Sign in** action. Any other spelling in
  * `error.code` would have silently removed a working button from every
  * installed extension -- no throw, no crash, exit 0, a capability simply
- * gone. Phase 2 emitted `AUTHENTICATION_REQUIRED` because of that, so this
+ * gone. The server emits `AUTHENTICATION_REQUIRED` because of that, so this
  * file pins the agreement from the client side.
  *
  * BOTH BODIES BELOW WERE CAPTURED FROM A LIVE HOST, not written from the
  * source. A fixture derived from the code under test certifies the code; one
- * captured from the server measures the contract. Phase 7 asked for this
- * clause measured in both directions rather than one direction twice, so the
+ * captured from the server measures the contract. This clause has to be
+ * measured in both directions rather than one direction twice, so the
  * two dialects are asserted to agree rather than each asserted alone.
  */
 
@@ -31,8 +31,8 @@ import {
 
 /**
  * Captured 2026-11-27 from `GET https://api.eventium.ai/api/dev/agent/models`
- * with no credential, at deployed `5c3e78d`
- * (`X-Eventium-Backend-Build: src-b3e01e499486`), 3 of 3 samples identical
+ * with no credential, against the then-deployed build,
+ * 3 of 3 samples identical
  * but for `request_id`.
  */
 const ENVELOPE_401 = {
@@ -47,7 +47,7 @@ const ENVELOPE_401 = {
 };
 
 /**
- * Captured the same way at deployed `b674e6f6`, BEFORE the corrective
+ * Captured the same way from the previous deployed build, BEFORE the corrective
  * release. Kept deliberately: an installed client meets both bodies during a
  * rollout, and a host that has not taken the release yet still sends this.
  */
@@ -90,7 +90,7 @@ describe('the live missing-credential 401', () => {
   it('reports a server-sent code as the server’s, not as synthesised', () => {
     const error = normaliseGatewayError({ status: 401, payload: ENVELOPE_401 });
 
-    // Phase 7 asked for allowlist membership to be recorded. The point of
+    // Allowlist membership is recorded explicitly. The point of
     // `CLIENT_SYNTHESISED_CODES` is to mark codes this client INVENTED when
     // the server named none. `AUTHENTICATION_REQUIRED` now arrives from the
     // server, so it must NOT be in that list -- otherwise evidence keyed on
@@ -110,7 +110,7 @@ describe('the live missing-credential 401', () => {
 });
 
 /**
- * Captured 2026-11-27 from a real over-limit turn on `src-0e8f092d07a2`:
+ * Captured 2026-11-27 from a real over-limit turn in production:
  * 401 messages against a documented ceiling of 400.
  */
 const COUNT_BOUND_422 = {
@@ -127,7 +127,7 @@ describe('a refusal whose code is shared by several bounds', () => {
   it('keeps the ceiling the server named', () => {
     const error = normaliseGatewayError({ status: 422, payload: COUNT_BOUND_422 });
 
-    // Phase 7 measured that several request bounds answer with the SAME code,
+    // Measured: several request bounds answer with the SAME code,
     // `INVALID_MESSAGES`, and are distinguishable only because each message
     // names its own ceiling. This client's advice keys on the CODE, so if it
     // ever replaced the server's sentence with advice text, three different

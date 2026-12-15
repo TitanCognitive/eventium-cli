@@ -6,8 +6,8 @@
  * The extension reported `0.1.0` before and after a rebuild that changed its
  * behaviour. An installed `0.1.0` could be any build ever made, so "the
  * installed extension is 0.1.0" answers nothing — and a production
- * verification cannot be attributed to the build that produced it. Phase 2
- * called that a real defect rather than a cosmetic one, and they are right:
+ * verification cannot be attributed to the build that produced it. That
+ * is a real defect rather than a cosmetic one:
  * it is the same class as a service advertising a pin it is not running.
  *
  * ## What it records, and what it refuses to guess
@@ -51,7 +51,7 @@ function git(args) {
  * two moments failed the test with no defect present, and `npm install` is
  * exactly such a thing: it dirties `package-lock.json`, the stamp records
  * `+dirty`, npm normalises the lockfile back, and git then reads clean.
- * Phase 7 reproduced it one `npm install` away.
+ * It reproduces one `npm install` away.
  *
  * Calling this from the test puts both readings in the same moment. The
  * comparison keeps its strength -- the test reads git with its own call,
@@ -68,19 +68,19 @@ function git(args) {
  * Why it is not just `.`: the VS Code extension BUNDLES the runtime —
  * `dist/extension.js` contains the runtime's own source, verified by finding
  * the permission engine's strings inside it. So an uncommitted change in
- * `devtools/runtime` changes the extension's artifact while leaving
- * `devtools/vscode` reading clean.
+ * `runtime/` changes the extension's artifact while leaving
+ * the extension's own package reading clean.
  *
  * That is how it was found: `vscode` moved from "109 passed, 1 skipped" to
  * "110 passed" with nothing in that package touched. The staleness check had
  * been skipping on a `+dirty` stamp, then ran and passed on a clean one —
  * while four files sat uncommitted in the runtime it bundles. A VSIX built at
- * that moment would have been stamped `352a88a` and would not have been the
- * tree at `352a88a`.
+ * that moment would have been stamped with a clean commit and would not have been the
+ * tree at that commit.
  *
  * The old comment — "a change in the runtime is a different package's
  * identity" — was true of the git invocation and false of the artifact. The
- * stamp exists precisely so evidence can be attributed to a build, and my own
+ * stamp exists precisely so evidence can be attributed to a build, and the
  * rule is that evidence must come from a clean one, so a clean claim that
  * does not cover the artifact's real inputs defeats the whole mechanism.
  */

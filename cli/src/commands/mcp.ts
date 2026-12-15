@@ -9,13 +9,14 @@
 import {
   ATLAS_ENTITLEMENT_UNSPECIFIED,
   AUTHORIZATION_REASON_CODES,
+  EventiumRuntimeError,
   McpClient,
 } from '@eventium/agent-runtime';
 
 import { VERSION } from '../version.js';
 import { runMcpAccess } from './mcp-access.js';
 import { flagString, type ParsedArgs } from '../args.js';
-import { requireApiKey, type Context } from '../context.js';
+import { type Context } from '../context.js';
 import { wrapText } from '../ui/terminal.js';
 
 export async function runMcp(context: Context, args: ParsedArgs): Promise<number> {
@@ -63,16 +64,74 @@ export interface McpCredential {
   kind: 'memory-token' | 'api-key';
 }
 
-async function credentialFor(context: Context): Promise<McpCredential> {
-  // The OAuth memory token is the right credential for the memory tools; an
-  // API key is accepted because that is what CI has. Both are `api_keys` rows
-  // and both authenticate through the same registered-credential lane, so the
-  // kind is carried for the message rather than because it changes the
-  // outcome -- see `explainMcpRefusal` for why a refusal cannot be attributed
-  // to one cause from the status alone.
+/**
+ * The credentials to try against the MCP server, in order.
+ *
+ * Both a developer API key and the OAuth memory token are registered credentials that
+ * authenticate through the same registered-credential lane — but measured
+ * 2026-12-11 against production, the KIND does change the
+ * outcome: the memory token was refused 401 while the developer API key reached
+ * Atlas memory end to end. The product lane the memory token targets wants a
+ * signed `X-Eventium-MCP-Assertion` derived from a browser session this CLI
+ * cannot mint. So the memory token is tried first (unchanged where it works)
+ * and the developer API key is the fallback. The kind travels with each
+ * credential so a refusal names the right lane — see `explainMcpRefusal`.
+ */
+async function credentialsFor(context: Context): Promise<McpCredential[]> {
   const stored = await context.credential();
-  if (stored?.accessToken) return { token: stored.accessToken, kind: 'memory-token' };
-  return { token: await requireApiKey(context), kind: 'api-key' };
+  const apiKey = process.env.EVENTIUM_API_KEY?.trim() || stored?.apiKey;
+  const creds: McpCredential[] = [];
+  if (stored?.accessToken) creds.push({ token: stored.accessToken, kind: 'memory-token' });
+  if (apiKey) creds.push({ token: apiKey, kind: 'api-key' });
+  if (creds.length === 0) {
+    throw new EventiumRuntimeError(
+      `Not signed in for ${context.endpoint.origin}. Run ‘eventium login’, or set EVENTIUM_API_KEY.`,
+      { code: 'NOT_AUTHENTICATED' },
+    );
+  }
+  return creds;
+}
+
+/**
+ * Run an MCP operation across the available credentials, falling back on a
+ * 401/403 ONLY — an authorization refusal where nothing was read or written, so
+ * a `memory_store` that actually reached Atlas is never re-issued on the second
+ * credential. On the final failure the error carries `.mcpKind` (the last
+ * credential tried) so the caller can explain which lane refused.
+ */
+async function runWithFallback<T>(
+  context: Context,
+  url: string,
+  projectId: string | undefined,
+  run: (client: McpClient) => Promise<T>,
+): Promise<T> {
+  const creds = await credentialsFor(context);
+  let lastError: unknown;
+  for (let index = 0; index < creds.length; index += 1) {
+    const cred = creds[index]!;
+    const client = new McpClient({
+      url,
+      token: cred.token,
+      clientVersion: VERSION,
+      // Memory token → Bearer `oauth-token`; API key → `api-key`. The kind is
+      // carried on the credential, not assumed from the host.
+      kind: cred.kind === 'api-key' ? 'api-key' : 'oauth-token',
+      ...(projectId ? { projectId } : {}),
+    });
+    try {
+      return await run(client);
+    } catch (error) {
+      lastError = error;
+      if (error && typeof error === 'object') {
+        (error as { mcpKind?: McpCredential['kind'] }).mcpKind = cred.kind;
+      }
+      const status = (error as { status?: number }).status;
+      if ((status === 401 || status === 403) && index < creds.length - 1) continue;
+      throw error;
+    }
+  }
+  // Unreachable: creds is non-empty and the last iteration returns or throws.
+  throw lastError;
 }
 
 /**
@@ -82,23 +141,23 @@ async function credentialFor(context: Context): Promise<McpCredential> {
  * it sends a developer to fix something that was never the problem. An
  * earlier version of this function did exactly that, so the reasoning is
  * written out here against the server's actual lane routing
- * (`Eventium_MCP/src/atlas_mcp/http_server.py`, read rather than inferred):
+ * (verified rather than inferred):
  *
- * 1. **Registered-credential lane** — `_verify_registered_mcp_key` hashes the
- *    bearer and looks it up in `api_keys`. It runs for *any* credential,
+ * 1. **Registered-credential lane** — the server looks the bearer up among
+ *    its registered credentials. It runs for *any* credential,
  *    before the `evt_mcp_` prefix check, so **both** a developer API key and
- *    the OAuth memory token go through it. The memory token is minted as
- *    `"evt_mcp_" + sha256(...)` and is itself an `api_keys` row.
+ *    the OAuth memory token go through it. The memory token carries the
+ *    `evt_mcp_` prefix and is itself a registered credential.
  * 2. **JWT lane** — only reached when the credential does *not* start with
  *    `evt_mcp_`, so a memory token never reaches it.
- * 3. **Static `MCP_API_KEY` lane** — a shared server-side secret, and the only
+ * 3. **Static server-key lane** — a server-side secret, and the only
  *    lane `atlas_only` refuses. No developer holds it, so `atlas_only:true`
  *    is **not** a plausible cause of a refusal seen from this CLI.
  *
  * Lane 1 returns "no" for three different reasons, and only one of them is
  * fixed by signing in again:
  *
- * - no active `api_keys` row — revoked, deleted, or never existed;
+ * - no active registered credential — revoked, deleted, or never existed;
  * - the key carries no scope inside the server's developer tool scopes;
  * - the *account* fails the Atlas chain (`atlas_active`, `mcp_role_active`,
  *   `mcp_role` in developer/admin, `authority_valid`).
@@ -110,8 +169,8 @@ async function credentialFor(context: Context): Promise<McpCredential> {
 /**
  * The codes that mean **a different gate refused**, derived rather than copied.
  *
- * The three `atlas_entitlement_*` reasons come from `_enforce_paid_key_limits`,
- * which is the entitlement gate — **not** the MCP lane gate. Derived from
+ * The three `atlas_entitlement_*` reasons come from the server's
+ * entitlement gate — **not** the MCP lane gate. Derived from
  * `AUTHORIZATION_REASON_CODES` by reason prefix so a fourth entitlement reason
  * added upstream is classified correctly here without an edit, and so this is
  * not a fourth copy of a constant.
@@ -199,8 +258,8 @@ export function explainMcpRefusal(
   // THE SERVER'S OWN SENTENCE, FIRST.
   //
   // This used to end with "The server does not say which, so none of these is
-  // ruled out here" — and that was FALSE. Measured by the owner on Windows
-  // and relayed by Phase 2, the server answers that a narrow product
+  // ruled out here" — and that was FALSE. Measured from a
+  // Windows client, the server answers that a narrow product
   // assertion or registered developer credential is required, naming both
   // lanes precisely. The client was asserting silence where the server had
   // spoken.
@@ -239,7 +298,7 @@ export function explainMcpRefusal(
 
   // ── 2. THE LANE REFUSAL, CORROBORATED ───────────────────────────────────
   //
-  // `unified_chat/developer_sandbox_http.py` states both lanes: the developer
+  // The server states both lanes: the developer
   // lane takes an API key AND requires an `mcp_user_roles` row; the product
   // lane takes a signed assertion and derives identity only from the claims.
   // Emitted only when the server's own sentence names both, so the client is
@@ -255,7 +314,7 @@ export function explainMcpRefusal(
       '      still be refused, because registration is a different object.\n' +
       '    So ‘eventium login’ will NOT help — it mints another credential of the same\n' +
       '    unregistered kind. Nor will the Atlas entitlement on its own: that is a separate\n' +
-      '    grant, and the two are deliberately written together. Ask your Eventium owner\n' +
+      '    grant, and the two are deliberately written together. Ask your account administrator\n' +
       '    for MCP access rather than attempting either half.'
     );
   }
@@ -289,34 +348,35 @@ async function showEndpoint(context: Context): Promise<number> {
 async function listTools(context: Context): Promise<number> {
   const { style, write } = context;
   const url = await resolveMcpUrl(context);
-  const token = await credentialFor(context);
-
-  const client = new McpClient({
-    url,
-    token: token.token,
-    clientVersion: VERSION,
-    // Sent when configured so this listing uses the same scope a later
-    // `mcp call` will; tools/list itself does not require it.
-    ...(context.config.projectId ? { projectId: context.config.projectId } : {}),
-  });
 
   write(`\n${style.bold('MCP')} ${style.dim(url)}\n`);
 
-  let tools;
+  let tools: Awaited<ReturnType<McpClient['listTools']>>;
   try {
-    tools = await client.listTools();
+    const listing = await runWithFallback(
+      context,
+      url,
+      // tools/list does not require a project; send it when configured so the
+      // listing matches the scope a later `mcp call` will use.
+      context.config.projectId,
+      async (client) => ({ tools: await client.listTools(), serverInfo: client.serverInfo }),
+    );
+    tools = listing.tools;
+    if (listing.serverInfo?.name) {
+      write(
+        `${style.dim(`server: ${listing.serverInfo.name} ${listing.serverInfo.version ?? ''}`)}\n`,
+      );
+    }
   } catch (error) {
     const status = (error as { status?: number }).status;
+    const kind = (error as { mcpKind?: McpCredential['kind'] }).mcpKind ?? 'api-key';
     const explanation =
-      status === undefined ? null : explainMcpRefusal(status, token.kind, refusalEvidence(error));
+      status === undefined ? null : explainMcpRefusal(status, kind, refusalEvidence(error));
     if (explanation) {
       write(`${style.warn(explanation)}\n`);
       return 1;
     }
     throw error;
-  }
-  if (client.serverInfo?.name) {
-    write(`${style.dim(`server: ${client.serverInfo.name} ${client.serverInfo.version ?? ''}`)}\n`);
   }
   write('\n');
 
@@ -374,23 +434,19 @@ async function callTool(context: Context, args: ParsedArgs): Promise<number> {
   }
 
   const url = await resolveMcpUrl(context);
-  const token = await credentialFor(context);
-  const client = new McpClient({
-    url,
-    token: token.token,
-    // A memory tool call needs the project scope; absent, the server raises the
-    // canonical-headers tool error, which the catch below translates.
-    ...(context.config.projectId ? { projectId: context.config.projectId } : {}),
-  });
 
   write(`${style.dim(`${name} → ${url}`)}\n\n`);
 
   let result;
   try {
-    result = await client.callTool(name, toolArgs);
+    result = await runWithFallback(context, url, context.config.projectId, (client) =>
+      // A memory tool call needs the project scope; absent, the server raises
+      // the canonical-headers tool error, which the catch below translates.
+      client.callTool(name, toolArgs),
+    );
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    // The header defect, named at source by Phase 1/2: a memory call with no
+    // The header defect, named at source: a memory call with no
     // project id fails on the memory path as a TOOL error (no HTTP status) with
     // this exact sentence. Translate it to the one fix the developer can act on
     // rather than letting the raw server sentence surface as an unexplained
@@ -406,8 +462,9 @@ async function callTool(context: Context, args: ParsedArgs): Promise<number> {
       return 1;
     }
     const status = (error as { status?: number }).status;
+    const kind = (error as { mcpKind?: McpCredential['kind'] }).mcpKind ?? 'api-key';
     const explanation =
-      status === undefined ? null : explainMcpRefusal(status, token.kind, refusalEvidence(error));
+      status === undefined ? null : explainMcpRefusal(status, kind, refusalEvidence(error));
     if (explanation) {
       write(`${style.warn(explanation)}\n`);
       return 1;
