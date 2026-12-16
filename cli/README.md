@@ -25,9 +25,8 @@ doctor` for the live state of the agent endpoint and your credential, and read
 its report text rather than only its exit code — this page does not infer it.
 
 Published to npm as [`@eventium/cli`](https://www.npmjs.com/package/@eventium/cli) —
-`npm install -g @eventium/cli` installs the current release. This source tree is
-`0.2.0` and is not yet published, so the installed version may differ from it;
-`eventium --version` reports the build you actually have.
+`npm install -g @eventium/cli` installs the current release.
+`eventium --version` reports the build you actually have, as version and commit.
 
 ## Permissions
 

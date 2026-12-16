@@ -79,6 +79,7 @@ import {
 } from '@eventium/agent-runtime';
 
 import { flagBoolean, type ParsedArgs } from '../args.js';
+import { revokeToken } from '../auth.js';
 import type { Context } from '../context.js';
 import type { StoredCredential } from '../credentials.js';
 
@@ -151,6 +152,62 @@ async function revokeOwnCredential(
   if (!existing) {
     write(`${style.warn('No stored credential to revoke.')}\n`);
     return 1;
+  }
+
+  // A SIGN-IN TOKEN is revoked at the authorization server's revocation
+  // endpoint (RFC 7009), which needs only the token. An API KEY is not a token
+  // of that kind -- the endpoint answers 200 for one and changes nothing -- so
+  // a key keeps the key route below.
+  if (existing.accessToken) {
+    const outcome = await revokeToken(context.endpoint.baseUrl, existing.accessToken);
+    if (outcome.kind === 'no-longer-valid') {
+      // Not "revoked": the server gives the same answer for a token that had
+      // already lapsed or been revoked, so the end state is all this knows.
+      write(`  ${style.ok(glyphs.check)} This machine’s sign-in token is no longer valid on the server.\n`);
+      if (existing.apiKey) {
+        write(
+          style.dim(
+            '  The API key stored beside it is a separate credential and was NOT revoked:\n' +
+              `  revoke it while signed in at ${portalKeysUrl(context)}\n`,
+          ),
+        );
+      }
+      return 0;
+    }
+    if (outcome.kind === 'may-still-be-live') {
+      write(`\n  ${style.warn(glyphs.warn)} The server did not confirm the revocation, so this token may still work.\n`);
+      write(
+        style.dim(
+          `  ${outcome.detail}\n` +
+            '  It has been kept on this machine. Run `eventium logout --revoke` again, or revoke\n' +
+            `  it while signed in at ${portalKeysUrl(context)}\n`,
+        ),
+      );
+      return 1;
+    }
+    if (outcome.kind === 'endpoint-elsewhere') {
+      write(`\n  ${style.warn(glyphs.warn)} Not sent: the server names a revocation address on a different host.\n`);
+      write(
+        style.dim(
+          `  ${outcome.endpoint}\n` +
+            '  A token is only ever sent to the host it was issued for. It has been kept on this\n' +
+            `  machine and is still valid; revoke it while signed in at ${portalKeysUrl(context)}\n`,
+        ),
+      );
+      return 1;
+    }
+    if (outcome.kind === 'refused') {
+      write(`\n  ${style.warn(glyphs.warn)} The server refused the revocation request (HTTP ${outcome.status}).\n`);
+      write(
+        style.dim(
+          '  The token is unchanged and has been kept on this machine. Revoke it while signed in at\n' +
+            `  ${portalKeysUrl(context)}\n`,
+        ),
+      );
+      return 1;
+    }
+    // 'not-offered': this deployment has no revocation endpoint. Fall through
+    // to the key route, which is what older deployments provide.
   }
 
   // The id names the ACCESS TOKEN, so the two are used together or not at

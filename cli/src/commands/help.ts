@@ -77,13 +77,13 @@ const COMMANDS: Record<string, CommandHelp> = {
     detail:
       'Credentials are keyed per origin, so this signs you out of one endpoint, not all of them. ' +
       'By default it only forgets the credential locally — it stays valid on the server. Use ' +
-      '--revoke to also retire it there; the CLI lists your credentials and you choose, because ' +
-      'the token it holds carries no identifier and guessing could revoke a colleague’s session.',
+      '--revoke to also end the sign-in token on the server. It revokes the one token this ' +
+      'machine holds and nothing else; an API key is revoked in the Developer Portal.',
     flags: [
       [
         '--revoke',
-        'Also revoke a credential server-side, after choosing which. Credential management is ' +
-          'moving to browser-session-only, after which this will direct you to the Developer Portal.',
+        'Also revoke this machine’s sign-in token on the server. If the server cannot confirm, ' +
+          'the credential is kept and the command says the token may still work.',
       ],
     ],
   },

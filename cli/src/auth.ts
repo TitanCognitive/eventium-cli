@@ -50,6 +50,81 @@ export interface AuthorizationServerMetadata {
   code_challenge_methods_supported?: string[];
   grant_types_supported?: string[];
   token_endpoint_auth_methods_supported?: string[];
+  /** RFC 7009. Absent on a deployment that does not offer token revocation. */
+  revocation_endpoint?: string;
+}
+
+/**
+ * What asking the server to revoke a token established.
+ *
+ * `no-longer-valid` is deliberately not called "revoked". RFC 7009 has the
+ * server answer 200 whether the token was live, already revoked, expired or
+ * never existed, so a 200 proves only the end state: the token does not work.
+ */
+export type RevocationOutcome =
+  | { kind: 'no-longer-valid' }
+  /** The metadata names no revocation endpoint. Nothing was sent. */
+  | { kind: 'not-offered' }
+  /** The endpoint is on another origin than the one this token belongs to. Nothing was sent. */
+  | { kind: 'endpoint-elsewhere'; endpoint: string }
+  /** The request did not complete or the server could not act: THE TOKEN MAY STILL WORK. */
+  | { kind: 'may-still-be-live'; detail: string }
+  /** The server refused the request as malformed. The token is untouched. */
+  | { kind: 'refused'; status: number };
+
+/**
+ * Ask the authorization server to revoke one access token (RFC 7009).
+ *
+ * The endpoint is read from the server's own metadata, never assumed, and the
+ * token is sent only to the origin it was issued for: metadata is fetched over
+ * the network, and a token must not follow a URL in it to somewhere else.
+ *
+ * The token goes in the form body and nothing else is presented. No
+ * Authorization header, no client id: possession of the token is the whole
+ * of the authority to revoke it.
+ */
+export async function revokeToken(
+  baseUrl: string,
+  token: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<RevocationOutcome> {
+  let metadata: AuthorizationServerMetadata;
+  try {
+    metadata = await discover(baseUrl, fetchImpl);
+  } catch (error) {
+    // Discovery failing is not the same as the server not offering revocation.
+    return {
+      kind: 'may-still-be-live',
+      detail: error instanceof Error ? error.message : String(error),
+    };
+  }
+  const endpoint = metadata.revocation_endpoint;
+  if (!endpoint) return { kind: 'not-offered' };
+
+  let sameOrigin = false;
+  try {
+    sameOrigin = new URL(endpoint).origin === new URL(baseUrl).origin;
+  } catch {
+    sameOrigin = false;
+  }
+  if (!sameOrigin) return { kind: 'endpoint-elsewhere', endpoint };
+
+  let response: Response;
+  try {
+    response = await fetchImpl(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+      body: new URLSearchParams({ token, token_type_hint: 'access_token' }).toString(),
+    });
+  } catch (error) {
+    return {
+      kind: 'may-still-be-live',
+      detail: error instanceof Error ? error.message : String(error),
+    };
+  }
+  if (response.status === 200) return { kind: 'no-longer-valid' };
+  if (response.status === 400) return { kind: 'refused', status: 400 };
+  return { kind: 'may-still-be-live', detail: `the server answered HTTP ${response.status}` };
 }
 
 export const CLIENT_ID = 'eventium-cli';

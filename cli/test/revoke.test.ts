@@ -30,6 +30,19 @@ interface Recorded {
   method: string;
   path: string;
   authorization: string | undefined;
+  contentType?: string | undefined;
+  body?: string;
+}
+
+/**
+ * How the test server answers the revocation endpoint. `undefined` means the
+ * deployment has none: its metadata names no `revocation_endpoint`, which is
+ * what every deployment looked like before the endpoint existed.
+ */
+interface RevocationBehaviour {
+  status: number;
+  /** Advertise the endpoint on another origin, to prove the token is not sent there. */
+  elsewhere?: boolean;
 }
 
 interface Harness {
@@ -41,29 +54,63 @@ interface Harness {
 /** Answer only `POST /api/api-keys/:id/revoke`; record everything. */
 async function startServer(
   respond: (recorded: Recorded) => { status: number; body?: unknown },
+  revocation?: RevocationBehaviour,
 ): Promise<Harness> {
   const requests: Recorded[] = [];
+  let origin = '';
   const server: Server = createServer((request, response) => {
-    const recorded: Recorded = {
-      method: request.method ?? '',
-      path: request.url ?? '',
-      authorization: request.headers.authorization,
-    };
-    requests.push(recorded);
-    const { status, body } = respond(recorded);
-    response.writeHead(status, {
-      'content-type': 'application/json',
-      'x-request-id': 'req-revoke-test',
+    const chunks: Buffer[] = [];
+    request.on('data', (chunk: Buffer) => chunks.push(chunk));
+    request.on('end', () => {
+      const path = request.url ?? '';
+      const send = (status: number, body: unknown) => {
+        response.writeHead(status, {
+          'content-type': 'application/json',
+          'x-request-id': 'req-revoke-test',
+        });
+        response.end(JSON.stringify(body ?? {}));
+      };
+      // The metadata read is the server describing itself. It is not recorded:
+      // `requests` is what the CLI did WITH a credential.
+      if (path === '/.well-known/oauth-authorization-server') {
+        send(200, {
+          issuer: origin,
+          authorization_endpoint: `${origin}/oauth/authorize`,
+          token_endpoint: `${origin}/oauth/token`,
+          ...(revocation === undefined
+            ? {}
+            : {
+                revocation_endpoint: revocation.elsewhere
+                  ? 'https://elsewhere.example/oauth/revoke'
+                  : `${origin}/oauth/revoke`,
+              }),
+        });
+        return;
+      }
+      const recorded: Recorded = {
+        method: request.method ?? '',
+        path,
+        authorization: request.headers.authorization,
+        contentType: request.headers['content-type'],
+        body: Buffer.concat(chunks).toString('utf8'),
+      };
+      requests.push(recorded);
+      if (path === '/oauth/revoke' && revocation !== undefined) {
+        send(revocation.status, revocation.status === 400 ? { error: 'invalid_request' } : {});
+        return;
+      }
+      const { status, body } = respond(recorded);
+      send(status, body);
     });
-    response.end(JSON.stringify(body ?? {}));
   });
 
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
   if (address === null || typeof address === 'string') throw new Error('no port');
 
+  origin = `http://127.0.0.1:${address.port}`;
   return {
-    baseUrl: `http://127.0.0.1:${address.port}`,
+    baseUrl: origin,
     requests,
     async close() {
       await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -128,7 +175,12 @@ afterEach(async () => {
   await harness?.close();
 });
 
-describe('logout --revoke', () => {
+/**
+ * A deployment whose metadata names NO revocation endpoint: every deployment
+ * before the endpoint existed. The CLI falls back to the key route there, and
+ * these tests pin that fallback exactly as it behaved before.
+ */
+describe('logout --revoke where the server has no revocation endpoint', () => {
   it('revokes the credential it holds, and never enumerates', async () => {
     harness = await startServer(() => ({ status: 200, body: { revoked: true } }));
     const { context, output, cleared } = contextFor(harness.baseUrl, WITH_ID);
@@ -308,6 +360,123 @@ describe('logout --revoke', () => {
     expect(harness.requests).toHaveLength(0);
     expect(cleared()).toBe(true);
     expect(output()).toMatch(/still valid on the server/);
+  });
+});
+
+/**
+ * A sign-in token is revoked at the authorization server's revocation endpoint
+ * (RFC 7009). The claims are again about requests: where the token goes, what
+ * else is presented with it (nothing), and what the CLI does when the server
+ * does not confirm.
+ */
+describe('logout --revoke at the revocation endpoint', () => {
+  const unexpected = () => ({ status: 500 });
+
+  it('sends the token, and only the token, to the endpoint the metadata names', async () => {
+    harness = await startServer(unexpected, { status: 200 });
+    const { context, output, cleared } = contextFor(harness.baseUrl, WITH_ID);
+
+    expect(await runLogout(context, parseArgs(['logout', '--revoke']))).toBe(0);
+
+    expect(harness.requests).toHaveLength(1);
+    const sent = harness.requests[0];
+    expect(sent).toMatchObject({ method: 'POST', path: '/oauth/revoke' });
+    expect(sent?.contentType).toBe('application/x-www-form-urlencoded');
+    const form = new URLSearchParams(sent?.body ?? '');
+    expect(form.get('token')).toBe('evt_mcp_testtoken');
+    expect(form.get('token_type_hint')).toBe('access_token');
+    expect([...form.keys()].sort()).toEqual(['token', 'token_type_hint']);
+    // Possession of the token is the whole authority: nothing else is presented.
+    expect(sent?.authorization).toBeUndefined();
+    // And the key route is not also called.
+    expect(harness.requests.map((request) => request.path).join(' ')).not.toMatch(/api-keys/);
+    expect(cleared()).toBe(true);
+  });
+
+  it('says the token is no longer valid, not that it verified a revocation', async () => {
+    // The server answers 200 for a token that was already revoked, expired or
+    // never existed. "Revoked on the server" would state more than a 200 shows.
+    harness = await startServer(unexpected, { status: 200 });
+    const { context, output } = contextFor(harness.baseUrl, WITH_ID);
+
+    await runLogout(context, parseArgs(['logout', '--revoke']));
+
+    expect(output()).toMatch(/no longer valid on the server/);
+    expect(output()).not.toMatch(/Revoked this machine/);
+  });
+
+  it('needs no credential id, so a token stored without one can be revoked', async () => {
+    harness = await startServer(unexpected, { status: 200 });
+    const { context, cleared } = contextFor(harness.baseUrl, { accessToken: 'evt_mcp_old' });
+
+    expect(await runLogout(context, parseArgs(['logout', '--revoke']))).toBe(0);
+    expect(harness.requests).toHaveLength(1);
+    expect(cleared()).toBe(true);
+  });
+
+  it('sends an expired token too: the answer is the same and the end state is true', async () => {
+    harness = await startServer(unexpected, { status: 200 });
+    const { context, output } = contextFor(harness.baseUrl, {
+      ...WITH_ID,
+      expiresAt: Math.floor(Date.now() / 1000) - 60,
+    });
+
+    expect(await runLogout(context, parseArgs(['logout', '--revoke']))).toBe(0);
+    expect(harness.requests).toHaveLength(1);
+    expect(output()).toMatch(/no longer valid on the server/);
+  });
+
+  it('says the API key stored beside the token was NOT revoked', async () => {
+    harness = await startServer(unexpected, { status: 200 });
+    const { context, output } = contextFor(harness.baseUrl, { ...WITH_ID, apiKey: 'evt_live_other' });
+
+    expect(await runLogout(context, parseArgs(['logout', '--revoke']))).toBe(0);
+    expect(new URLSearchParams(harness.requests[0]?.body ?? '').get('token')).toBe('evt_mcp_testtoken');
+    expect(harness.requests[0]?.body).not.toMatch(/evt_live_other/);
+    expect(output()).toMatch(/API key stored beside it is a separate credential and was NOT revoked/);
+  });
+
+  it('keeps the credential when the server cannot confirm, because the token may still work', async () => {
+    harness = await startServer(unexpected, { status: 503 });
+    const { context, output, cleared } = contextFor(harness.baseUrl, WITH_ID);
+
+    expect(await runLogout(context, parseArgs(['logout', '--revoke']))).toBe(1);
+    expect(output()).toMatch(/may still work/);
+    expect(output()).toMatch(/HTTP 503/);
+    expect(output()).not.toMatch(/Signed out/);
+    expect(cleared()).toBe(false);
+  });
+
+  it('keeps the credential when the server refuses the request', async () => {
+    harness = await startServer(unexpected, { status: 400 });
+    const { context, output, cleared } = contextFor(harness.baseUrl, WITH_ID);
+
+    expect(await runLogout(context, parseArgs(['logout', '--revoke']))).toBe(1);
+    expect(output()).toMatch(/refused the revocation request \(HTTP 400\)/);
+    expect(cleared()).toBe(false);
+  });
+
+  it('does not send the token to an endpoint on another host', async () => {
+    // The metadata is fetched over the network. A token must not follow a URL
+    // in it to somewhere other than the host it was issued for.
+    harness = await startServer(unexpected, { status: 200, elsewhere: true });
+    const { context, output, cleared } = contextFor(harness.baseUrl, WITH_ID);
+
+    expect(await runLogout(context, parseArgs(['logout', '--revoke']))).toBe(1);
+    expect(harness.requests).toHaveLength(0);
+    expect(output()).toMatch(/Not sent/);
+    expect(output()).toMatch(/elsewhere\.example/);
+    expect(cleared()).toBe(false);
+  });
+
+  it('does not present an API key there: the endpoint would answer 200 and change nothing', async () => {
+    harness = await startServer(unexpected, { status: 200 });
+    const { context, output, cleared } = contextFor(harness.baseUrl, { apiKey: 'evt_live_key' });
+
+    expect(await runLogout(context, parseArgs(['logout', '--revoke']))).toBe(1);
+    expect(harness.requests).toHaveLength(0);
+    expect(output()).toMatch(/issued by the Portal/);
+    expect(cleared()).toBe(false);
   });
 });
 
