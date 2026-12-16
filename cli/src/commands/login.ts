@@ -322,12 +322,10 @@ export async function runLogin(context: Context, args: ParsedArgs): Promise<numb
  */
 export async function reportMemoryAccess(context: Context, token: string): Promise<void> {
   const { style, glyphs, write } = context;
-  // Only an MCP address the configured API host itself names, or production's
-  // when production IS the configured host. The shared resolver falls back to
-  // the production MCP when the host does not answer, which would send a
-  // token issued by another host to production.
-  // The shared resolver assumes the production MCP only for the production
-  // host, so a token issued by another host is never sent to it.
+  // Only an MCP address the configured API host itself names (https, or http
+  // to this machine), or production's when production IS the configured host.
+  // `resolveMcpUrl` throws otherwise, so a token issued by another host is
+  // never sent to the production MCP.
   let url: string;
   try {
     url = await resolveMcpUrl(context);

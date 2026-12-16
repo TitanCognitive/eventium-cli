@@ -182,6 +182,24 @@ describe('startRemoteExecution — the request', () => {
     expect(text).toBe('hello');
   });
 
+  it('a new event type immediately before `done` (execution.verified) neither ends nor breaks the stream', async () => {
+    // Apex is adding `execution.verified`, emitted once right before the
+    // terminal `done` on a successful engineer turn. This client knows nothing
+    // of it, and must carry on to `done` and keep the answer intact.
+    const { impl } = stub([
+      streamReply([
+        frame('request.accepted'),
+        frame('response.delta', { delta: 'hello' }),
+        frame('pi.agent.completed', { type: 'agent_end', result: 'ok' }),
+        frame('execution.verified', { verified: true, checks: [] }, { source: 'apex' }),
+        frame('done'),
+      ]),
+    ]);
+    const events = await drain(await startRemoteExecution(BASE, 'k', req, impl));
+    expect(events.map((e) => e.type)).toEqual(['request-accepted', 'response-delta', 'agent-completed', 'unknown', 'done']);
+    expect(events[3]).toMatchObject({ type: 'unknown', rawType: 'execution.verified' });
+  });
+
   it('streams the invalid→error→done terminal sequence, taking the REAL code/retryable from error', async () => {
     const { impl } = stub([
       streamReply([

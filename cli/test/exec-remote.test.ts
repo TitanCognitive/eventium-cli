@@ -98,6 +98,26 @@ describe('consumeRemoteStream', () => {
     expect(stdout).toContain('hello');
   });
 
+  it('an event type it does not know, just before `done`, changes neither the answer nor the exit code', async () => {
+    // Apex is adding `execution.verified` immediately before `done`; the
+    // runtime maps it to `unknown`. Text mode and JSON mode must both be
+    // unaffected by it.
+    const events = (): AsyncGenerator<RemoteTurnEvent> =>
+      feed(
+        { type: 'request-accepted', sequence: 1 },
+        { type: 'response-delta', delta: 'hello' },
+        { type: 'agent-completed', result: 'ok' },
+        { type: 'unknown', rawType: 'execution.verified', payload: { verified: true } },
+        { type: 'done' },
+      );
+    const text = await capture(() => consumeRemoteStream(context, events(), opts));
+    expect(text.code).toBe(0);
+    expect(text.stdout).toBe('hello\n');
+    const json = await capture(() => consumeRemoteStream(context, events(), { ...opts, asJson: true }));
+    expect(json.code).toBe(0);
+    expect(json.stdout).not.toContain('execution.verified');
+  });
+
   it('on invalid→error(retryable:false)→done, exits 1 and stops appending the post-terminal tail', async () => {
     const { code, stdout } = await capture(() =>
       consumeRemoteStream(context, feed(

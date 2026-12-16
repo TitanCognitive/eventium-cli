@@ -40,7 +40,7 @@ import {
   secondsUntilLapse,
 } from '@eventium/agent-runtime';
 import { McpClient } from '@eventium/agent-runtime';
-import { explainMcpRefusal, type McpCredential } from './mcp.js';
+import { explainMcpRefusal, mcpUrlMayCarryCredential, type McpCredential } from './mcp.js';
 import { formatDuration } from '../ui/terminal.js';
 import { BUILD_ID, BUILT_AT, VERSION } from '../identity.js';
 
@@ -264,13 +264,16 @@ export function credentialCheck(
   // read "Signed in", and `eventium exec` returned 403. Three separate
   // facts live here and the row reported one.
   //
-  //   browser credential -> MEMORY. An API key never reaches Atlas.
-  //   API key            -> EXECUTION. The browser token never runs a task.
+  //   API key            -> EXECUTION, and MEMORY first: `memoryCredential`
+  //                         prefers the key, and the hosted MCP accepts it
+  //                         when the account has hosted memory enabled.
+  //   browser credential -> MEMORY only, used when there is no key. It never
+  //                         runs a task.
   //   entitlement        -> whether that key may actually execute, which
   //                         is neither credential and is checked below.
   const parts: string[] = [];
-  if (fromEnvironment) parts.push('API key from EVENTIUM_API_KEY (execution)');
-  else if (credential?.apiKey) parts.push('API key stored (execution)');
+  if (fromEnvironment) parts.push('API key from EVENTIUM_API_KEY (execution and memory)');
+  else if (credential?.apiKey) parts.push('API key stored (execution and memory)');
   // A timestamp, never the token. `expiresAt` is stored only when the server
   // stated `expires_in`, which is why `unstated` is a separate outcome below
   // rather than a default of zero.
@@ -355,12 +358,14 @@ export function credentialCheck(
   if (!fromEnvironment && !credential?.apiKey) {
     missing.push('no API key, so tasks cannot run');
   }
-  if (!credential?.accessToken) {
-    // "in this CLI", not "unavailable" flatly. This client passes the
-    // browser credential to memory and never the API key; whether the
-    // PLATFORM would accept a key is a different question: a key is
-    // minted with all four memory scopes.
-    missing.push('no browser token, so this CLI cannot reach project memory');
+  if (!credential?.accessToken && !key) {
+    // Memory takes the API key first and the browser token only without one
+    // (`memoryCredential`), so it is out of reach only when BOTH are absent.
+    // This line used to fire on every key-only setup -- written before memory
+    // learned to use the key -- and told developers whose key reaches memory
+    // that it could not. Whether the ACCOUNT may use hosted memory is the
+    // `mcp` check's question, not this one's.
+    missing.push('no browser token either, so this CLI cannot reach project memory');
   }
   if (missing.length > 0) parts.push(...missing);
 
@@ -1207,7 +1212,8 @@ export function noteForGatewayRefusal(
   return {};
 }
 
-async function checkMcp(
+/** Exported for its tests. */
+export async function checkMcp(
   context: Context,
   credential: Awaited<ReturnType<Context['credential']>>,
 ): Promise<CheckResult> {
@@ -1238,6 +1244,17 @@ async function checkMcp(
       note:
         `${context.endpoint.origin} did not say where its MCP is in its public configuration, and ` +
         "only the production host's MCP is assumed. Nothing was sent to any MCP.",
+    };
+  }
+  // The same rule `resolveMcpUrl` applies, before any probe below uses it.
+  if (!mcpUrlMayCarryCredential(mcpUrl)) {
+    return {
+      name: 'mcp',
+      status: 'fail',
+      detail: 'this host names an MCP that is not https',
+      note:
+        `${context.endpoint.origin} says its MCP is at ${mcpUrl}, which is not an https address. ` +
+        'Nothing was sent to it. Its operator has to publish an https address.',
     };
   }
 

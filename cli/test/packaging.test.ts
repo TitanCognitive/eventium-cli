@@ -148,7 +148,10 @@ describe('the published artifact', () => {
   });
 
   it('names the binary the documentation promises', () => {
-    expect(manifest.bin).toEqual({ eventium: './dist/main.js' });
+    // Written the way npm publishes it. './dist/main.js' made `npm publish`
+    // rewrite the manifest ("bin[eventium] script name was cleaned") and, after
+    // a dry run, leave package.json modified in the working tree.
+    expect(manifest.bin).toEqual({ eventium: 'dist/main.js' });
   });
 
   it('starts the binary with a shebang, so it runs on POSIX', () => {

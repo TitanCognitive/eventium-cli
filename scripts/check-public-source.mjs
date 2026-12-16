@@ -25,9 +25,12 @@
 // as in a published copy of this file, the check refuses to run rather than
 // pass on an empty table.
 //
-// Every line is also scanned a second time with quoted fragments rejoined
-// ('ab', 'cd' -> 'abcd'), so vocabulary split across string literals is
-// caught wherever it appears. The table file is the one file skipped, by name.
+// Every file is also scanned a second time NORMALISED: quoted fragments of all
+// three kinds rejoined, across line breaks, and backslashes dropped, so
+// vocabulary split across string literals or escaped as a regex source is
+// caught wherever it appears. (A first version rejoined only ' and " on one
+// line; an independent rescan showed escaped, backtick and two-line splits
+// passing that.) The table file is the one file skipped, by name.
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -44,8 +47,43 @@ const SKIP_FILES = /(^|\/)package-lock\.json$/;
 /** The table itself: the one file this gate cannot judge, and never published. */
 const TABLE_NAME = TABLE_PATH.replace(/\\/g, '/');
 
-/** Adjacent quoted fragments joined: `'ab', 'cd'` and `"ab" + "cd"` become `'abcd'`. */
-const FRAGMENT_JOIN = /(['"])\s*(?:,|\+)\s*\1/g;
+/**
+ * A join between two quoted fragments, for any of the three quote kinds,
+ * across line breaks: `'ab', 'cd'`, `"ab" + "cd"`, `` `ab` + `cd` `` and the
+ * same split over two lines all collapse to one literal. Sticky, so it is
+ * tried at one position at a time while normalising.
+ */
+const FRAGMENT_JOIN = /(['"`])\s*(?:,|\+)\s*\1/y;
+
+/**
+ * The text with every quoted-fragment join removed and every backslash
+ * dropped, plus, for each character kept, the 1-based line it came from.
+ * Backslashes go because a split regex source (`'x\\.ex', 'ample'`) carries
+ * escapes that would otherwise stand between the rejoined halves and the
+ * rule. A plain per-line join misses both that and a split over two lines.
+ */
+function normalise(text) {
+  const out = [];
+  const lineOf = [];
+  let line = 1;
+  for (let i = 0; i < text.length; ) {
+    FRAGMENT_JOIN.lastIndex = i;
+    const join = FRAGMENT_JOIN.exec(text);
+    if (join !== null) {
+      for (const ch of join[0]) if (ch === '\n') line += 1;
+      i += join[0].length;
+      continue;
+    }
+    const ch = text[i];
+    if (ch !== '\\') {
+      out.push(ch);
+      lineOf.push(line);
+    }
+    if (ch === '\n') line += 1;
+    i += 1;
+  }
+  return { text: out.join(''), lineOf };
+}
 
 async function loadTable() {
   if (!existsSync(TABLE_FILE)) return null;
@@ -83,16 +121,31 @@ function matchLine(table, line, file) {
 export function scanText(table, text, file) {
   const hits = [];
   const lines = text.split('\n');
+  const seen = new Set();
   for (let index = 0; index < lines.length; index += 1) {
-    const line = lines[index];
-    const direct = matchLine(table, line, file);
-    for (const hit of direct) hits.push({ file, line: index + 1, ...hit });
-    const rejoined = line.replace(FRAGMENT_JOIN, '');
-    if (rejoined !== line) {
-      const seen = new Set(direct.map((hit) => hit.rule));
-      for (const hit of matchLine(table, rejoined, file)) {
-        if (!seen.has(hit.rule)) hits.push({ file, line: index + 1, rule: `${hit.rule} (rejoined)`, text: hit.text });
+    for (const hit of matchLine(table, lines[index], file)) {
+      hits.push({ file, line: index + 1, ...hit });
+      seen.add(`${index + 1}:${hit.rule}`);
+    }
+  }
+  // The second pass, over the normalised text. Only what the first pass did
+  // not already report, located at the line the rejoined match starts on.
+  const normal = normalise(text);
+  if (normal.text !== text) {
+    const normalLines = normal.text.split('\n');
+    let offset = 0;
+    for (const normalLine of normalLines) {
+      const startLine = normal.lineOf[offset] ?? lines.length;
+      for (const hit of matchLine(table, normalLine, file)) {
+        const at = normalLine.indexOf(hit.text.startsWith('<') ? '' : hit.text);
+        const line = normal.lineOf[offset + Math.max(0, at)] ?? startLine;
+        // Allow-list entries are judged against the ORIGINAL line.
+        if (allowed(table, hit.rule, lines[line - 1] ?? '', file)) continue;
+        if (seen.has(`${line}:${hit.rule}`)) continue;
+        seen.add(`${line}:${hit.rule}`);
+        hits.push({ file, line, rule: `${hit.rule} (rejoined)`, text: hit.text });
       }
+      offset += normalLine.length + 1;
     }
   }
   return hits;
@@ -115,16 +168,24 @@ function selfTest(table) {
       if (!ok) silent += 1;
       console.log(`[public-source] self-test ${ok ? 'FIRED ' : 'SILENT'} ${rule.name}`);
     }
-    // The rejoin pass: every sample split in two across a quoted join must
-    // still fire, as "<rule> (rejoined)".
-    const split = table.RULES.map((rule) => {
-      const at = Math.floor(rule.sample.length / 2);
-      return `x = '${rule.sample.slice(0, at)}', '${rule.sample.slice(at)}';`;
-    });
-    const rejoinedFired = new Set(
-      scanText(table, split.join('\n'), 'split.txt').map((hit) => hit.rule.replace(/ \(rejoined\)$/, '')),
-    );
-    const rejoinSilent = table.RULES.filter((rule) => !rejoinedFired.has(rule.name)).map((rule) => rule.name);
+    // The rejoin pass: every sample, split in two in each of five ways a
+    // literal gets split in source, must still fire. Each form is its own
+    // file so one form cannot mask another.
+    const half = (sample) => [sample.slice(0, Math.floor(sample.length / 2)), sample.slice(Math.floor(sample.length / 2))];
+    const escape = (part) => part.replace(/[./-]/g, (ch) => `\\\\${ch}`);
+    const FORMS = {
+      'single-quoted, one line': ([a, b]) => `x = j('${a}', '${b}');`,
+      'double-quoted with +': ([a, b]) => `x = "${a}" + "${b}";`,
+      backtick: ([a, b]) => `x = \`${a}\` + \`${b}\`;`,
+      'over two lines': ([a, b]) => `x = j(\n  '${a}',\n  '${b}',\n);`,
+      'backslash-escaped': ([a, b]) => `x = j('${escape(a)}', '${escape(b)}');`,
+    };
+    const rejoinSilent = [];
+    for (const [form, render] of Object.entries(FORMS)) {
+      const text = table.RULES.map((rule) => render(half(rule.sample))).join('\n') + '\n';
+      const fired = new Set(scanText(table, text, 'split.txt').map((hit) => hit.rule.replace(/ \(rejoined\)$/, '')));
+      for (const rule of table.RULES) if (!fired.has(rule.name)) rejoinSilent.push(`${rule.name} [${form}]`);
+    }
     // The other direction: a line of ordinary public prose must stay clean.
     const clean = scanText(table, table.CLEAN_CONTROL, 'clean.txt');
     if (clean.length > 0) {
@@ -141,7 +202,7 @@ function selfTest(table) {
     }
     console.log(
       `[public-source] self-test PASS: ${table.RULES.length} of ${table.RULES.length} rules fired, ` +
-        'each also when split across quoted fragments, clean control clean',
+        `each also when split ${Object.keys(FORMS).length} ways, clean control clean`,
     );
     return 0;
   } finally {

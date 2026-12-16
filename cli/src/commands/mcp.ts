@@ -52,8 +52,13 @@ const PUBLIC_CONFIG_TIMEOUT_MS = 10_000;
  * production. For any other host a silent public-config is an error: the
  * fallback used to send that host's credential to the production MCP, and a
  * credential issued for one host must never leave for another.
+ *
+ * An address the host names is used only if a credential may travel to it:
+ * https, or plain http to this machine. Otherwise this refuses, whichever
+ * host named it, and sends nothing there.
  */
 export async function resolveMcpUrl(context: Context): Promise<string> {
+  let advertised: string | undefined;
   try {
     // Bounded: a host that never answers must not hang the command that asked
     // (it is called at the very end of `login`).
@@ -63,10 +68,19 @@ export async function resolveMcpUrl(context: Context): Promise<string> {
     });
     if (response.ok) {
       const body = (await response.json()) as { mcp_url?: unknown };
-      if (typeof body.mcp_url === 'string' && body.mcp_url.trim() !== '') return body.mcp_url.trim();
+      if (typeof body.mcp_url === 'string' && body.mcp_url.trim() !== '') advertised = body.mcp_url.trim();
     }
   } catch {
     /* answered below */
+  }
+  // Outside the try: its catch would swallow this refusal.
+  if (advertised !== undefined) {
+    if (mcpUrlMayCarryCredential(advertised)) return advertised;
+    throw new EventiumRuntimeError(
+      `${context.endpoint.origin} says its MCP is at ${advertised}, which is not an https ` +
+        'address, so no credential was sent to it. Its operator has to publish an https address.',
+      { code: 'MCP_URL_NOT_HTTPS' },
+    );
   }
   if (context.endpoint.isProduction) return PRODUCTION_MCP_URL;
   throw new EventiumRuntimeError(
@@ -78,6 +92,25 @@ export async function resolveMcpUrl(context: Context): Promise<string> {
       "'eventium config set baseUrl https://api.eventium.ai' and sign in there.",
     { code: 'MCP_URL_UNKNOWN' },
   );
+}
+
+/**
+ * Whether a credential may be sent to this MCP address: https anywhere, or
+ * plain http only to this machine (localhost, ::1, 127.0.0.0/8). Anything
+ * else, including an unparseable value, is no.
+ */
+export function mcpUrlMayCarryCredential(raw: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (url.protocol === 'https:') return true;
+  if (url.protocol !== 'http:') return false;
+  // IPv6 literals arrive bracketed from URL.hostname (e.g. "[::1]").
+  const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  return host === 'localhost' || host === '::1' || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host);
 }
 
 export interface McpCredential {

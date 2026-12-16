@@ -1,6 +1,6 @@
 {
   "name": "@eventium/cli",
-  "version": "0.3.10",
+  "version": "0.3.11",
   "description": "Eventium CLI - an agentic coding assistant for the terminal.",
   "keywords": [
     "eventium",
@@ -21,7 +21,7 @@
     "node": ">=18.0.0"
   },
   "bin": {
-    "eventium": "./dist/main.js"
+    "eventium": "dist/main.js"
   },
   "files": [
     "dist",

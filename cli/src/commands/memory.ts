@@ -83,11 +83,12 @@ export async function runMemory(context: Context, args: ParsedArgs): Promise<num
 async function initConfig(context: Context, args: ParsedArgs): Promise<number> {
   const { style, glyphs, write } = context;
   const homeDir = os.homedir();
-  // Resolve the live MCP endpoint and WRITE that, not the compiled-in fallback.
-  // `resolveMcpUrl` falls back to EVENTIUM_MCP.url on any failure, so
-  // a config is still written when the gateway is unreachable — it just uses
-  // the default. Resolving here is what lets a config written today point at a
-  // moved endpoint tomorrow.
+  // Resolve the live MCP endpoint and WRITE that, not a compiled-in address.
+  // Resolving here is what lets a config written today point at a moved
+  // endpoint tomorrow. On the production host an unreachable public config
+  // still yields production's MCP; on any other host `resolveMcpUrl` throws
+  // instead, so no config is written that would send that host's credential
+  // to production.
   const mcpUrl = await resolveMcpUrl(context);
 
   const dryRun = flagBoolean(args, 'dry-run') ?? false;
