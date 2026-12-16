@@ -42,20 +42,42 @@ export async function runMcp(context: Context, args: ParsedArgs): Promise<number
   }
 }
 
-/** Ask the API where MCP lives, rather than assuming. */
+const PRODUCTION_MCP_URL = 'https://mcp.eventium.ai/mcp';
+const PUBLIC_CONFIG_TIMEOUT_MS = 10_000;
+
+/**
+ * Ask the API where MCP lives, rather than assuming.
+ *
+ * Falls back to the production MCP ONLY when the configured API host is
+ * production. For any other host a silent public-config is an error: the
+ * fallback used to send that host's credential to the production MCP, and a
+ * credential issued for one host must never leave for another.
+ */
 export async function resolveMcpUrl(context: Context): Promise<string> {
   try {
+    // Bounded: a host that never answers must not hang the command that asked
+    // (it is called at the very end of `login`).
     const response = await fetch(`${context.endpoint.baseUrl}/api/public-config`, {
       headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(PUBLIC_CONFIG_TIMEOUT_MS),
     });
     if (response.ok) {
-      const body = (await response.json()) as { mcp_url?: string };
-      if (body.mcp_url) return body.mcp_url;
+      const body = (await response.json()) as { mcp_url?: unknown };
+      if (typeof body.mcp_url === 'string' && body.mcp_url.trim() !== '') return body.mcp_url.trim();
     }
   } catch {
-    /* fall through to the default */
+    /* answered below */
   }
-  return 'https://mcp.eventium.ai/mcp';
+  if (context.endpoint.isProduction) return PRODUCTION_MCP_URL;
+  throw new EventiumRuntimeError(
+    `Could not find this host's MCP: ${context.endpoint.origin} did not say where its MCP is ` +
+      'in its public configuration (or could not be reached), and only the production host\'s ' +
+      'MCP is assumed. No credential was sent anywhere. ' +
+      `Check that ${context.endpoint.origin} answers with 'eventium doctor'; if it does, its operator ` +
+      'has to publish its MCP address. To use hosted memory on production instead, run ' +
+      "'eventium config set baseUrl https://api.eventium.ai' and sign in there.",
+    { code: 'MCP_URL_UNKNOWN' },
+  );
 }
 
 export interface McpCredential {

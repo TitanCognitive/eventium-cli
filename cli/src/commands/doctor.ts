@@ -1215,15 +1215,30 @@ async function checkMcp(
 
   // The MCP endpoint is advertised by the API rather than assumed, so a
   // different deployment is followed rather than hard-coded.
-  let mcpUrl = 'https://mcp.eventium.ai/mcp';
+  //
+  // The production MCP is assumed ONLY for the production API host. For any
+  // other host a silent public-config ends the check here: probing the
+  // production MCP would send this host's credential to it.
+  let mcpUrl: string | null =
+    context.endpoint.isProduction ? 'https://mcp.eventium.ai/mcp' : null;
   const config = await probe_(`${context.endpoint.baseUrl}/api/public-config`, {});
   if (config.ok) {
     try {
-      const body = JSON.parse(config.body) as { mcp_url?: string };
-      if (body.mcp_url) mcpUrl = body.mcp_url;
+      const body = JSON.parse(config.body) as { mcp_url?: unknown };
+      if (typeof body.mcp_url === 'string' && body.mcp_url.trim() !== '') mcpUrl = body.mcp_url.trim();
     } catch {
-      /* keep the default */
+      /* keep what we have */
     }
+  }
+  if (mcpUrl === null) {
+    return {
+      name: 'mcp',
+      status: 'fail',
+      detail: "could not find this host's MCP",
+      note:
+        `${context.endpoint.origin} did not say where its MCP is in its public configuration, and ` +
+        "only the production host's MCP is assumed. Nothing was sent to any MCP.",
+    };
   }
 
   const apiKey = process.env.EVENTIUM_API_KEY?.trim() || credential?.apiKey;

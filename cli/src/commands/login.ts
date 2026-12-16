@@ -213,7 +213,9 @@ export async function runLogin(context: Context, args: ParsedArgs): Promise<numb
         expiresAt = Math.floor(Date.now() / 1000) + token.expires_in;
       }
 
-      write(`${style.ok(glyphs.check)} Memory access granted.\n`);
+      // Not "access granted": the token was issued, which says nothing about
+      // whether the account may use hosted memory. That is checked below.
+      write(`${style.ok(glyphs.check)} Memory sign-in completed.\n`);
 
       if (expiresAt !== undefined) {
         // Through the shared helper, not a local subtraction. The arithmetic
@@ -301,7 +303,63 @@ export async function runLogin(context: Context, args: ParsedArgs): Promise<numb
   // its reason, is a different experience from the same refusal discovered
   // on a first real task.
   await reportExecutionReadiness(context, apiKey);
+  if (accessToken) await reportMemoryAccess(context, accessToken);
   return 0;
+}
+
+/**
+ * Can the account this token belongs to actually reach hosted memory?
+ *
+ * A sign-in always succeeds for an account that exists. Whether that account
+ * may use hosted memory is a separate grant -- Atlas access and hosted-MCP
+ * access, written together by one signed-in action in the developer console --
+ * and an account without it gets a token every memory call then refuses. That
+ * was reported as "Memory access granted", and the remedy only appeared in a
+ * refusal body on the first real use.
+ *
+ * ONE read, the same `tools/list` that `eventium mcp tools` sends, with the
+ * token just issued. Nothing is requested beyond what the user already has.
+ */
+export async function reportMemoryAccess(context: Context, token: string): Promise<void> {
+  const { style, glyphs, write } = context;
+  // Only an MCP address the configured API host itself names, or production's
+  // when production IS the configured host. The shared resolver falls back to
+  // the production MCP when the host does not answer, which would send a
+  // token issued by another host to production.
+  // The shared resolver assumes the production MCP only for the production
+  // host, so a token issued by another host is never sent to it.
+  let url: string;
+  try {
+    url = await resolveMcpUrl(context);
+  } catch {
+    write(style.dim('  Could not check hosted memory access: the API host did not say where its MCP is. `eventium doctor` checks it.\n'));
+    return;
+  }
+  const client = new McpClient({ url, token, clientVersion: VERSION, kind: 'oauth-token' });
+  try {
+    const tools = await client.listTools();
+    write(
+      `${style.ok(glyphs.check)} Hosted memory: this account can reach it ` +
+        `(${tools.length} tool${tools.length === 1 ? '' : 's'} offered).\n`,
+    );
+  } catch (error) {
+    const status = (error as { status?: number }).status;
+    if (status === 401 || status === 403) {
+      write(`\n${style.warn(glyphs.warn)} Signed in, but this account cannot use hosted memory yet.\n`);
+      write(
+        style.dim(
+          '  The hosted MCP refused the new token. Memory needs Atlas access and hosted MCP\n' +
+            '  access on the account. Both are enabled once, together, by a signed-in action\n' +
+            `  in the developer console: External access, at ${portalKeysUrl(context)}\n` +
+            '  A token or a key cannot enable it for itself, and signing in again will not\n' +
+            '  change it. After it is enabled, check with `eventium memory status`.\n',
+        ),
+      );
+      return;
+    }
+    const message = error instanceof Error ? error.message : String(error);
+    write(style.dim(`  Could not check hosted memory access (${message}). \`eventium doctor\` checks it.\n`));
+  }
 }
 
 /**
@@ -374,5 +432,7 @@ function reportBackend(context: Context, backend: string): void {
 // `describeLifetime` now lives in the runtime, so the extension can use the
 // same wording. Re-exported because `doctor` and the acceptance tests import
 // it from here.
-import { describeLifetime, secondsUntilLapse } from '@eventium/agent-runtime';
+import { McpClient, describeLifetime, secondsUntilLapse } from '@eventium/agent-runtime';
+import { resolveMcpUrl } from './mcp.js';
+import { portalKeysUrl } from './logout.js';
 export { describeLifetime };

@@ -39,6 +39,7 @@ import {
 } from '@eventium/agent-runtime';
 
 import { requireApiKey, type Context } from './context.js';
+import { resolveMcpUrl } from './commands/mcp.js';
 import { requestTracer } from './trace.js';
 import { installCancellation } from './ui/prompt.js';
 import { BUILD_ID, VERSION } from './identity.js';
@@ -101,8 +102,20 @@ export async function buildRuntime(context: Context, options: BuildOptions): Pro
   // so a missing key leaves memory unavailable rather than aborting the run.
   const apiKey = process.env.EVENTIUM_API_KEY?.trim() || credential?.apiKey;
   const memoryCred = memoryCredential({ apiKey, memoryToken: credential?.accessToken });
-  const memory = memoryCred
+  // The MCP this API host names. Without it the runtime's default is the
+  // PRODUCTION MCP, which would receive a credential issued for another host.
+  let mcpUrl: string | undefined;
+  let mcpUrlProblem: string | undefined;
+  if (memoryCred) {
+    try {
+      mcpUrl = await resolveMcpUrl(context);
+    } catch (error) {
+      mcpUrlProblem = error instanceof Error ? error.message : String(error);
+    }
+  }
+  const memory = memoryCred && mcpUrl
     ? await memoryTools({
+        url: mcpUrl,
         token: memoryCred.token,
         kind: memoryCred.kind,
         clientVersion: VERSION,
@@ -112,7 +125,7 @@ export async function buildRuntime(context: Context, options: BuildOptions): Pro
         // the agent still starts and memory reports unavailable instead.
         ...(context.config.projectId ? { projectId: context.config.projectId } : {}),
       })
-    : { tools: [], client: null, unavailableReason: undefined as string | undefined };
+    : { tools: [], client: null, unavailableReason: mcpUrlProblem as string | undefined };
 
   if (memory.unavailableReason && memoryCred) {
     // Said only when a token EXISTED and memory still did not work. Without
