@@ -369,19 +369,34 @@ export function credentialCheck(
   }
   if (missing.length > 0) parts.push(...missing);
 
+  // What a lapse COSTS depends on the key, for the same reason as the line
+  // above: memory takes the key first (`memoryCredential`). With a key, the
+  // browser token is not what memory uses, so telling that developer memory
+  // "simply stops working" contradicts the `(execution and memory)` this same
+  // row just printed. Only without a key does the lapse take memory with it.
+  const lapseCost = key
+    ? 'Project memory uses the API key first, so this does not stop it.'
+    : 'Project memory stops working when it does.';
+
   return {
     name: 'signed in',
     status: expired ? 'warn' : 'ok',
     detail: parts.join(', ') || 'credential present',
     ...(expired
-      ? { note: 'The memory token has lapsed. There is no refresh token; run ‘eventium login’ again.' }
+      ? {
+          note: key
+            ? 'The memory token has lapsed and there is no refresh token. Project memory ' +
+              'uses the API key first, so this does not stop it; run ‘eventium login’ to ' +
+              'renew the browser token.'
+            : 'The memory token has lapsed. There is no refresh token; run ‘eventium login’ again.',
+        }
       : remaining !== undefined && remaining > 0 && remaining <= LAPSE_WARNING_SECONDS
         ? {
             note:
               `The memory token lapses ${describeLifetime(remaining)}. The authorization ` +
               'server advertises only the authorization_code grant and no refresh token ' +
-              '(measured 2026-12-02), so nothing renews this in the background — project ' +
-              'memory simply stops working. Run ‘eventium login’ before then.',
+              '(measured 2026-12-02), so nothing renews this in the background. ' +
+              `${lapseCost} Run ‘eventium login’ before then.`,
           }
         : {}),
   };
