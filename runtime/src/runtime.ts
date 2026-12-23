@@ -89,6 +89,8 @@ export interface CreateRuntimeOptions {
   auditToFile?: boolean;
   sessionRoot?: string;
   maxSteps?: number;
+  /** Replaces the wait between recall attempts; for tests of the retry policy. */
+  recallBackoff?: (ms: number, signal: AbortSignal) => Promise<boolean>;
   maxOutputTokens?: number;
   /**
    * The model's context window, when the caller already knows it.
@@ -256,6 +258,7 @@ export async function createRuntime(options: CreateRuntimeOptions): Promise<Runt
     // loop ANDs it against the registry itself, so a caller asking for memory
     // without the tools still gets an honest `memory_unavailable`.
     memoryRequested: options.memoryAvailable === true,
+    ...(options.recallBackoff === undefined ? {} : { recallBackoff: options.recallBackoff }),
     ...(options.projectId === undefined ? {} : { projectId: options.projectId }),
   });
 

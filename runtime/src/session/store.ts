@@ -323,6 +323,73 @@ function isInstruction(message: AgentMessage): boolean {
 }
 
 /**
+ * The developer's requests in a conversation, in order: the unit a branch is
+ * chosen in, since `fork` keeps whole requests.
+ *
+ * NOT the same as a session's `turns`, which counts MODEL CALLS: one request
+ * that uses a tool is two calls or more. Offering `turns` as branch points and
+ * passing them to `fork` kept later requests in the branch (measured
+ * 2026-12-23), so every branch point offered to a person comes from here.
+ */
+export function sessionRequests(messages: readonly AgentMessage[]): { index: number; text: string }[] {
+  const requests: { index: number; text: string }[] = [];
+  for (const message of messages) {
+    if (message.role !== 'user' || !isInstruction(message)) continue;
+    // The LAST text block: the loop puts context (the project-memory block)
+    // first and the instruction second.
+    const texts = message.content.filter((block) => block.type === 'text') as { text?: string }[];
+    const text = (texts[texts.length - 1]?.text ?? '').replace(/\s+/g, ' ').trim();
+    requests.push({ index: requests.length + 1, text: text.length > 60 ? `${text.slice(0, 59)}…` : text });
+  }
+  return requests;
+}
+
+/**
+ * Which request a model call belongs to, by the call's number in the session
+ * (the `turn` on a `turn_end` event). Passing the result to `fork` keeps that
+ * request and everything before it, and nothing after.
+ */
+export function requestOfModelTurn(messages: readonly AgentMessage[], modelTurn: number): number {
+  let requests = 0;
+  let calls = 0;
+  for (const message of messages) {
+    if (message.role === 'user' && isInstruction(message)) requests += 1;
+    if (message.role === 'assistant') {
+      calls += 1;
+      if (calls >= modelTurn) return requests;
+    }
+  }
+  return requests;
+}
+
+/**
+ * The model call that ended a request: the number (as `turn_end.turn`
+ * counts them) of the last assistant message the request produced, or
+ * `null` if it produced none, for example because it failed before the
+ * model answered. `request` is 1-based, as {@link sessionRequests} numbers
+ * them.
+ */
+export function lastModelTurnOfRequest(
+  messages: readonly AgentMessage[],
+  request: number,
+): number | null {
+  let requests = 0;
+  let calls = 0;
+  let last: number | null = null;
+  for (const message of messages) {
+    if (message.role === 'user' && isInstruction(message)) {
+      requests += 1;
+      if (requests > request) break;
+    }
+    if (message.role === 'assistant') {
+      calls += 1;
+      if (requests === request) last = calls;
+    }
+  }
+  return last;
+}
+
+/**
  * Keep the first `turns` turns, cutting at the user message that opens the
  * next one.
  *

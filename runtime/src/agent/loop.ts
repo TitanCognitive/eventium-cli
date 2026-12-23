@@ -26,9 +26,13 @@ import type { AuditSink } from '../audit/log.js';
 import { CancelledError, EventiumRuntimeError } from '../errors.js';
 import { ingestOutcome, type IngestResult } from '../memory/ingest.js';
 import {
+  RECALL_BUDGET_MS,
+  RECALL_MAX_ATTEMPTS,
   RECALL_NOT_ATTEMPTED,
   groundingBlock,
+  memoryWarmingOutcome,
   recallProjectContext,
+  recallRetryDelayMs,
   type GroundingOutcome,
 } from '../memory/recall.js';
 import type { PermissionEngine } from '../permissions/engine.js';
@@ -52,6 +56,22 @@ import type {
   ToolContext,
   ModelTransport,
 } from '../types.js';
+
+/** Wait `ms`, or stop early and return `false` if the run is cancelled. */
+function backoffUnlessCancelled(ms: number, signal: AbortSignal): Promise<boolean> {
+  if (signal.aborted) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      resolve(false);
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve(true);
+    }, ms);
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
 
 export interface AgentLoopOptions {
   transport: ModelTransport;
@@ -84,6 +104,12 @@ export interface AgentLoopOptions {
    * because their remedies are completely different.
    */
   memoryRequested?: boolean;
+  /**
+   * Waits between recall attempts. Resolves `false` if the run was cancelled
+   * during the wait. Defaults to a real timer; replaceable so tests of the
+   * retry policy do not sleep.
+   */
+  recallBackoff?: (ms: number, signal: AbortSignal) => Promise<boolean>;
   /**
    * The model's context window, when the catalogue states one.
    *
@@ -428,7 +454,39 @@ export class AgentLoop {
       // would attribute work to a run that did not do it.
       this.runTally = { used: {}, risks: {}, denied: 0, failed: 0, memoryWritesNotSaved: 0 };
 
-      this.grounding = await this.recallForTurn(runOptions.instruction, signal);
+      // A refusal the server marks retryable (the scope is still being
+      // prepared, or a session is briefly busy) is retried a few times inside
+      // a fixed budget, saying so each time, so the person sees why the turn
+      // has not started. Anything else is final on the first answer.
+      const recallStarted = Date.now();
+      let outcome = await this.recallForTurn(runOptions.instruction, signal);
+      for (let attempt = 1; ; attempt++) {
+        if (outcome.state !== 'ungrounded' || outcome.retry === undefined) break;
+        const delayMs = recallRetryDelayMs(attempt - 1, outcome.retry.afterMs);
+        const exhausted =
+          attempt >= RECALL_MAX_ATTEMPTS || Date.now() - recallStarted + delayMs >= RECALL_BUDGET_MS;
+        if (exhausted) {
+          outcome = memoryWarmingOutcome(outcome.retry.code);
+          break;
+        }
+        this.options.audit.write('memory.recall.retry', {
+          sessionId: this.meta.id,
+          attempt: attempt + 1,
+          code: outcome.retry.code,
+          delayMs,
+        });
+        yield {
+          type: 'notice',
+          level: 'info',
+          message:
+            'Project memory is still being prepared on the server, which usually happens on the ' +
+            `first use after an update. Trying again (attempt ${attempt + 1} of ${RECALL_MAX_ATTEMPTS}).`,
+        };
+        const waited = await (this.options.recallBackoff ?? backoffUnlessCancelled)(delayMs, signal);
+        if (!waited) break;
+        outcome = await this.recallForTurn(runOptions.instruction, signal);
+      }
+      this.grounding = outcome;
       const memoryBlock = groundingBlock(this.grounding);
 
       this.options.audit.write('memory.recall', {
@@ -468,6 +526,9 @@ export class AgentLoop {
 
       const maxSteps = this.options.maxSteps ?? DEFAULT_MAX_STEPS;
       let endReason: 'complete' | 'cancelled' | 'error' | 'max_steps' = 'complete';
+      // True when the developer stopped a model response after it had begun
+      // streaming, which is the case the platform charges in full.
+      let cancelledMidResponse = false;
 
       for (let step = 0; step < maxSteps; step += 1) {
         if (signal.aborted) {
@@ -484,6 +545,7 @@ export class AgentLoop {
         let assistantText = '';
         const toolCalls: ToolUseBlock[] = [];
         let transportError: { code: string; message: string; retryable: boolean } | null = null;
+        let streamedThisTurn = false;
 
         try {
           for await (const event of this.options.transport.turn(
@@ -504,10 +566,12 @@ export class AgentLoop {
                 yield { type: 'turn_start', turn: turnNumber, model: event.model, provider: event.provider };
                 break;
               case 'text_delta':
+                streamedThisTurn = true;
                 assistantText += event.text;
                 yield { type: 'assistant_delta', text: event.text };
                 break;
               case 'tool_use_end':
+                streamedThisTurn = true;
                 toolCalls.push({ type: 'tool_use', id: event.id, name: event.name, input: event.input });
                 break;
               case 'usage':
@@ -526,8 +590,16 @@ export class AgentLoop {
                   type: 'notice',
                   level: 'warn',
                   message:
-                    `The gateway did not answer (${event.reason}); retrying in ${event.delayMs} ms ` +
-                    `(attempt ${event.attempt}). This platform's edge proxy returns intermittent 502s.`,
+                    event.window === 'concurrency'
+                      ? // Not an outage: the account already has the most model
+                        // calls in flight that it is allowed. A request the
+                        // developer just stopped keeps its place briefly
+                        // (measured 2026-12-23: released within 10 s).
+                        `Another model call on this account is still running, so this request waits ` +
+                        `${Math.ceil(event.delayMs / 1000)}s and tries again (attempt ${event.attempt}). ` +
+                        'A request you just stopped can keep its place for a few seconds.'
+                      : `The gateway did not answer (${event.reason}); retrying in ${event.delayMs} ms ` +
+                        `(attempt ${event.attempt}). This platform's edge proxy returns intermittent 502s.`,
                 };
                 break;
               case 'error':
@@ -535,12 +607,16 @@ export class AgentLoop {
                 break;
               case 'tool_use_start':
               case 'tool_use_delta':
-                break; // incremental detail the UI does not need
+                // Incremental detail the UI does not need, but the response
+                // has begun streaming.
+                streamedThisTurn = true;
+                break;
             }
           }
         } catch (error) {
           if (signal.aborted || error instanceof CancelledError) {
             endReason = 'cancelled';
+            if (streamedThisTurn) cancelledMidResponse = true;
             break;
           }
           const runtime =
@@ -657,6 +733,21 @@ export class AgentLoop {
           endReason === 'complete' ? 'complete' : endReason === 'cancelled' ? 'cancelled' : 'error';
         this.meta.updatedAt = new Date().toISOString();
         await this.checkpoint();
+
+        if (cancelledMidResponse) {
+          // Measured 2026-12-23: a turn aborted after its first delta was
+          // charged its full reservation, while finished turns were charged
+          // their actual usage and a refused turn nothing. Whether the
+          // provider stopped when the client did is not known, so the copy
+          // states the charge and claims nothing about over-charging.
+          yield {
+            type: 'notice',
+            level: 'info',
+            message:
+              'Stopped part-way through a response. A response stopped part-way is charged the full ' +
+              'allowance reserved for it, not only the part you saw.',
+          };
+        }
 
         if (endReason === 'max_steps') {
           yield {

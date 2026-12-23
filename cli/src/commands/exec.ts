@@ -136,10 +136,15 @@ export async function runExec(context: Context, args: ParsedArgs): Promise<numbe
     // summary below, this is the ONLY signal the caller gets, and silence is
     // precisely what made the production occurrence unreadable.
     if (!answered && result.exitCode === 0) {
+      // Exit 75 stays (scripts tell it apart from a failure), but the advice
+      // no longer promises a retry will work. Measured 2026-12-23: with an
+      // EMPTY project memory, a question that depends on it returned no text
+      // three times in three, so "retryable" was wrong on the first-run path.
       process.stderr.write(
         `${context.style.danger('No answer')} the turn completed but returned no text, ` +
-          `so nothing was written to stdout. Exit ${EX_TEMPFAIL}: retryable.
-`,
+          `so nothing was written to stdout (exit ${EX_TEMPFAIL}). This can be transient, so one retry may help. ` +
+          'If it repeats, the request is the likely cause: a question about what the project knows ' +
+          'gets no answer while project memory holds nothing on it (`eventium memory` shows what it holds).\n',
       );
     }
 

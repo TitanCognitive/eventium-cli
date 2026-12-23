@@ -59,7 +59,7 @@ export async function runChat(
 
   if (resume) {
     write(
-      `${style.dim(`Resumed session ${resume.meta.id.slice(0, 8)} — ${resume.meta.turns} turns, "${resume.meta.title}"`)}\n\n`,
+      `${style.dim(`Resumed session ${resume.meta.id.slice(0, 8)} — ${resume.meta.turns} model calls, "${resume.meta.title}"`)}\n\n`,
     );
   }
 

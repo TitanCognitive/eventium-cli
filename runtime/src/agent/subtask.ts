@@ -62,10 +62,28 @@ import type { PermissionEngine } from '../permissions/engine.js';
 import type { SessionStore } from '../session/store.js';
 import type { AuditSink } from '../audit/log.js';
 
+import { subagentPoolSize } from '../model-presentation.js';
+
 export const SUBTASK_TOOL_NAME = 'run_subtasks';
 
-/** Most children at once. */
-const MAX_CONCURRENCY = 3;
+/**
+ * Most children at once: the CLIENT'S CAP, applied on top of what the service
+ * reports free. **The cap itself is a TEMPORARY conservative default.**
+ *
+ * The platform admits a limited number of model calls in flight per account,
+ * counted across every surface (measured 2026-12-23: a limit of 2, shared
+ * with chat and every other metered path). A third concurrent child is
+ * refused with 429 `window: concurrency`, so a pool of 3 could only produce
+ * refusals. Measured the same day: a cancelled turn keeps its slot for a
+ * short while after the cancel, which makes the third call likelier still.
+ *
+ * The pool IS sized from the service when the model list reports the
+ * caller's `concurrency_limit` and `concurrency_in_flight`:
+ * `min(limit - in_flight, this cap)`, at least one. This constant only caps
+ * it, and applies alone when nothing is reported. Refusals keep backing off
+ * on Retry-After.
+ */
+const MAX_CONCURRENCY = 2;
 
 /** Most children in one call. */
 const MAX_SUBTASKS = 6;
@@ -237,9 +255,24 @@ export function createSubtaskTool(options: SubtaskToolOptions): Tool {
       // Bounded concurrency: a shared permission engine means several children
       // can each want a prompt, and four simultaneous dialogs are four
       // questions nobody can attribute to a task.
+      //
+      // Sized from the SERVICE's view of this caller when it reports one:
+      // free slots across every surface, capped here, never below one. The
+      // parent's own call has ended by now (it ended on this tool call), so it
+      // is not counted. Read once per batch; a failed read means the cap.
+      const allowance = options.transport.allowance
+        ? await options.transport.allowance(ctx.signal).catch(() => null)
+        : null;
+      const pool = subagentPoolSize(allowance, MAX_CONCURRENCY);
+      ctx.audit('subtask.pool', {
+        batch: batchId,
+        size: pool,
+        source: typeof allowance?.concurrency_limit === 'number' ? 'service' : 'default',
+      });
+
       const outcomes: SubtaskOutcome[] = new Array(tasks.length);
       let next = 0;
-      const workers = Array.from({ length: Math.min(MAX_CONCURRENCY, tasks.length) }, async () => {
+      const workers = Array.from({ length: Math.min(pool, tasks.length) }, async () => {
         for (;;) {
           const index = next++;
           if (index >= tasks.length) return;

@@ -28,7 +28,7 @@ const COMMANDS: Record<string, CommandHelp> = {
       ['--model <id>', 'Model to use. See `eventium config models`.'],
       ['--permission-mode <mode>', 'strict | standard | trusted | deny. Default: standard.'],
       ['--diff', 'Print the full diff of every change, not a summary.'],
-      ['--max-steps <n>', 'Stop after this many turns. Default: 40.'],
+      ['--max-steps <n>', 'Stop after this many model calls. Default: 40. One request can take several, one per tool round.'],
     ],
   },
   feedback: {
@@ -38,9 +38,9 @@ const COMMANDS: Record<string, CommandHelp> = {
       'Written to the session’s activity trail, so it survives the window and can be read ' +
       'back later by the person who wrote it. NOTHING IS SENT ANYWHERE — there is no ' +
       'feedback endpoint on this surface, and a control that looked like it reported something ' +
-      'while discarding it would be worse than none. Defaults to the last completed turn.',
+      'while discarding it would be worse than none. Defaults to the last request.',
     flags: [
-      ['--turn <n>', 'Mark a turn other than the last.'],
+      ['--turn <n>', 'Mark the nth request in the session (1 is the first) rather than the last.'],
       ['--note "…"', 'Why. Trimmed at 500 characters.'],
       ['--session <id>', 'A session other than the most recent.'],
     ],
@@ -106,7 +106,7 @@ const COMMANDS: Record<string, CommandHelp> = {
       ['--quiet', 'Suppress tool activity; print only the final answer.'],
       ['--json', 'Emit the result as JSON, including the session id and usage.'],
       ['--permission-mode <mode>', 'Use trusted to permit workspace writes without prompting.'],
-      ['--max-steps <n>', 'Stop after this many turns. Default: 40, and each turn is one request.'],
+      ['--max-steps <n>', 'Stop after this many model calls. Default: 40. One request can take several, one per tool round, and each is metered.'],
       ['--remote', 'Run the task on Apex rather than locally. Requires a plan with apex_workspace.'],
       ['--project <id-or-name>', 'With --remote: the existing project to run in (resolved by id or name).'],
       ['--create-project <name>', 'With --remote: create a project inline for this run (first-run path).'],

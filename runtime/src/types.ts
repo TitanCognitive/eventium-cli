@@ -121,7 +121,16 @@ export type TransportEvent =
    * the shared edge proxy returns intermittent 502s and a silent retry looks
    * identical to a stall.
    */
-  | { type: 'retry'; attempt: number; delayMs: number; reason: string }
+  | {
+      type: 'retry';
+      attempt: number;
+      delayMs: number;
+      reason: string;
+      /** The refusal's code, when the service sent one. */
+      code?: string;
+      /** The named window that refused, e.g. `concurrency`, when sent. */
+      window?: string;
+    }
   | {
       type: 'error';
       code: string;
@@ -139,6 +148,45 @@ export interface ModelDescriptor {
   supports_tools: boolean;
   context_window?: number;
   default?: boolean;
+  /**
+   * Optional catalogue fields agreed for the next catalogue version. Absent
+   * from today's server; every reader must treat absent and null alike.
+   */
+  display_name?: string | null;
+  /** `fast` | `balanced` | `advanced`, or null when not classified. */
+  workload_class?: string | null;
+  funding_mode?: string | null;
+  certification?: string | null;
+}
+
+/**
+ * The caller's own allowance, as the model list reports it. Every field is
+ * optional, and the whole block is ABSENT when the service cannot read it;
+ * `tokens_limit_today: null` means no daily limit applies.
+ */
+export interface CallerAllowance {
+  /** Charged plus currently reserved, against today's account window. */
+  tokens_used_today?: number;
+  tokens_limit_today?: number | null;
+  window_resets_at?: string;
+  /** Model calls this account may have in flight at once, on every surface. */
+  concurrency_limit?: number;
+  /** Calls holding a slot right now, on every surface. */
+  concurrency_in_flight?: number;
+}
+
+/** What a client may offer for an unavailable model. A closed set. */
+export type ModelReasonAction =
+  | 'none'
+  | 'sign_in'
+  | 'choose_project'
+  | 'configure_provider_key'
+  | 'contact_admin';
+
+/** A plain-language reason for an `unavailable_reason` code. */
+export interface ModelReason {
+  message: string;
+  action: ModelReasonAction;
 }
 
 export interface ModelTransport {
@@ -148,6 +196,11 @@ export interface ModelTransport {
   readonly description: string;
   listModels(signal?: AbortSignal): Promise<ModelDescriptor[]>;
   turn(request: TurnRequest, signal?: AbortSignal): AsyncIterable<TransportEvent>;
+  /**
+   * The caller's allowance, or null when the service does not report one or
+   * it could not be read. Optional: a transport without it reports nothing.
+   */
+  allowance?(signal?: AbortSignal): Promise<CallerAllowance | null>;
 }
 
 // ---------------------------------------------------------------------------

@@ -126,11 +126,27 @@ export {
   EventiumGatewayTransport,
   MODELS_PATH,
   TURN_PATH,
+  readAllowance,
   type GatewayTransportOptions,
   type RequestTrace,
 } from './transport/gateway.js';
 export { authorizationAdvice } from './advice.js';
 export { resolveDefaultModel, defaultModelId } from './models.js';
+export {
+  AUTO_MODEL_LABEL,
+  MANAGED_FUNDING_LABEL,
+  MODEL_MEMORY_NOTE,
+  UNCLASSIFIED_LABEL,
+  describeUnavailable,
+  modelCertificationLabel,
+  modelDisplayName,
+  modelFacts,
+  modelFundingLabel,
+  modelWorkloadLabel,
+  normaliseModelChoice,
+  describeAllowance,
+  subagentPoolSize,
+} from './model-presentation.js';
 export { createSubtaskTool, SUBTASK_TOOL_NAME } from './agent/subtask.js';
 export {
   SessionChanges,
@@ -224,6 +240,9 @@ export {
   deriveTitle,
   workspaceKey,
   type SessionStoreOptions,
+  lastModelTurnOfRequest,
+  requestOfModelTurn,
+  sessionRequests,
 } from './session/store.js';
 
 // Only the preference symbols here; `buildSystemPrompt` and `PromptContext`

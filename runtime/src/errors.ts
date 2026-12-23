@@ -963,6 +963,13 @@ export interface QuotaDetail {
   day?: string;
   /** What the allowance is counted across — `"account"` on this platform. */
   accounting?: string;
+  /**
+   * The named window that refused: `account`, `platform` or `concurrency` on
+   * the model-allowance refusal. Distinct from `windowSeconds`.
+   */
+  window?: string;
+  /** What `limit` counts, e.g. `tokens` or `requests_in_flight`. */
+  unit?: string;
 }
 
 /**
@@ -1018,8 +1025,14 @@ export function quotaDetail(error: EventiumRuntimeError): QuotaDetail | null {
   const hasBudgetShape =
     details.limit !== undefined || details.window_seconds !== undefined || hasDayShape;
 
+  // A CONCURRENCY window is a wait-seconds refusal even though it carries a
+  // `limit` (calls in flight): read as a budget, it told the developer the
+  // allowance was spent until the window reset, when one call finishing was
+  // enough.
+  const namedWindow = typeof details.window === 'string' ? details.window.trim().toLowerCase() : '';
+
   let kind: QuotaKind = 'unknown';
-  if (scope === 'rate' || error.code === 'RATE_LIMITED') kind = 'rate';
+  if (scope === 'rate' || error.code === 'RATE_LIMITED' || namedWindow === 'concurrency') kind = 'rate';
   else if (scope === 'budget' || hasBudgetShape) kind = 'budget';
 
   const detail: QuotaDetail = { kind };
@@ -1036,6 +1049,8 @@ export function quotaDetail(error: EventiumRuntimeError): QuotaDetail | null {
   // "limit reached" and mints a fresh key gets refused again immediately.
   if (hasDayShape) detail.day = (details.day as string).trim();
   if (typeof details.accounting === 'string') detail.accounting = details.accounting;
+  if (namedWindow !== '') detail.window = namedWindow;
+  if (typeof details.unit === 'string' && details.unit.trim() !== '') detail.unit = details.unit.trim();
 
   // NOT set from `day`. A date plus a limit does not say when the window
   // rolls -- that needs the service's timezone, and assuming UTC midnight
@@ -1053,6 +1068,13 @@ export function quotaAdvice(error: EventiumRuntimeError): string | null {
 
   switch (detail.kind) {
     case 'rate':
+      if (detail.window === 'concurrency') {
+        const atOnce = detail.limit !== undefined ? ` (at most ${detail.limit} at once)` : '';
+        const stopped = ' A request you just stopped can keep its place for a few seconds.';
+        return error.retryAfterMs !== undefined
+          ? `Another model call on this account is still running${atOnce}. Try again in about ${Math.ceil(error.retryAfterMs / 1000)}s.${stopped}`
+          : `Another model call on this account is still running${atOnce}. Try again when it finishes.${stopped}`;
+      }
       return error.retryAfterMs !== undefined
         ? `Rate limit. Try again in about ${Math.ceil(error.retryAfterMs / 1000)}s.`
         : 'Rate limit — requests are arriving too quickly. Wait a moment and retry.';
@@ -1065,7 +1087,13 @@ export function quotaAdvice(error: EventiumRuntimeError): string | null {
             : detail.day !== undefined
               ? ' per day'
               : '';
-        parts.push(`Limit: ${detail.limit}${window}.`);
+        const unit = detail.unit ? ` ${detail.unit.replace(/_/g, ' ')}` : '';
+        parts.push(`Limit: ${detail.limit}${unit}${window}.`);
+      }
+      if (detail.window === 'platform') {
+        // Not the developer's own allowance, so not something their plan or
+        // a new key changes.
+        parts.push("This is the platform-wide allowance, shared by every account, not your account's own limit.");
       }
       if (detail.day !== undefined) {
         // The day, not a clock time. The service named a date and sent no

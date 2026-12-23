@@ -514,6 +514,70 @@ describe('error classification and retry', () => {
     expect(slept).toEqual([2000]);
   });
 
+  it('names a concurrency wait on the retry event, and waits the Retry-After', async () => {
+    // The allowance refusal the service sends when the account already has
+    // its most model calls in flight: retryable, about 3 s, window named.
+    let attempts = 0;
+    const baseUrl = await start(() => {
+      attempts += 1;
+      if (attempts === 1) {
+        return {
+          status: 429,
+          headers: { 'Retry-After': '3' },
+          json: {
+            error: {
+              code: 'PROVIDER_ALLOWANCE_EXHAUSTED',
+              message: 'Another model call on this account is still running. Try again in a few seconds.',
+              retryable: true,
+              details: { window: 'concurrency', scope: 'rate', unit: 'requests_in_flight', limit: 2 },
+            },
+          },
+        };
+      }
+      return { sse: [frame({ type: 'turn_end', stop_reason: 'end_turn' })] };
+    });
+
+    const slept: number[] = [];
+    const transport = new EventiumGatewayTransport({
+      allowInsecureLoopback: true,
+      apiKey: 'k',
+      baseUrl,
+      sleep: async (ms) => {
+        slept.push(ms);
+      },
+    });
+
+    const events = await drain(transport.turn(turnRequest()));
+    expect(slept).toEqual([3000]);
+    expect(events.find((event) => event.type === 'retry')).toMatchObject({
+      code: 'PROVIDER_ALLOWANCE_EXHAUSTED',
+      window: 'concurrency',
+      delayMs: 3000,
+    });
+  });
+
+  it('never retries faster than half a second, even on Retry-After: 0', async () => {
+    let attempts = 0;
+    const baseUrl = await start(() => {
+      attempts += 1;
+      if (attempts === 1) {
+        return { status: 429, headers: { 'Retry-After': '0' }, json: { error: { code: 'RATE_LIMITED', message: 'x' } } };
+      }
+      return { sse: [frame({ type: 'turn_end', stop_reason: 'end_turn' })] };
+    });
+    const slept: number[] = [];
+    const transport = new EventiumGatewayTransport({
+      allowInsecureLoopback: true,
+      apiKey: 'k',
+      baseUrl,
+      sleep: async (ms) => {
+        slept.push(ms);
+      },
+    });
+    await drain(transport.turn(turnRequest()));
+    expect(slept).toEqual([500]);
+  });
+
   it('gives up after maxRetries and reports the last failure', async () => {
     let attempts = 0;
     const baseUrl = await start(() => {
@@ -1174,5 +1238,39 @@ describe('a flat refusal that states retryable:false is not retried', () => {
 
     await expectGatewayError(drain(transport.turn(turnRequest())), 'REQUEST_REFUSED');
     expect(attempts).toBe(3);
+  });
+});
+
+describe('the caller allowance from the model list', () => {
+  it('reads the block, keeps a null daily limit, and drops malformed fields', async () => {
+    const baseUrl = await start(() => ({
+      status: 200,
+      json: {
+        models: [],
+        allowance: {
+          tokens_used_today: 120,
+          tokens_limit_today: null,
+          window_resets_at: '2026-12-24T00:00:00+00:00',
+          concurrency_limit: 2,
+          concurrency_in_flight: 'one',
+        },
+      },
+    }));
+    const transport = new EventiumGatewayTransport({ allowInsecureLoopback: true, apiKey: 'k', baseUrl });
+    expect(await transport.allowance()).toEqual({
+      tokens_used_today: 120,
+      tokens_limit_today: null,
+      window_resets_at: '2026-12-24T00:00:00+00:00',
+      concurrency_limit: 2,
+    });
+  });
+
+  it('is null when the block is absent or the read fails, and never throws', async () => {
+    const absent = await start(() => ({ status: 200, json: { models: [] } }));
+    expect(await new EventiumGatewayTransport({ allowInsecureLoopback: true, apiKey: 'k', baseUrl: absent }).allowance()).toBeNull();
+    const failing = await start(() => ({ status: 503, json: { error: { code: 'X', message: 'down' } } }));
+    expect(
+      await new EventiumGatewayTransport({ allowInsecureLoopback: true, apiKey: 'k', baseUrl: failing, maxRetries: 0, sleep: async () => {} }).allowance(),
+    ).toBeNull();
   });
 });

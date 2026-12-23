@@ -32,12 +32,43 @@ import type {
   StopReason,
   TransportEvent,
   TurnRequest,
+  CallerAllowance,
 } from '../types.js';
 import { readSSE } from './sse.js';
 import { SequenceTracker, describeGaps, isPresentable, readDurability } from './sequence.js';
 
 export const TURN_PATH = '/api/dev/agent/turn';
 export const MODELS_PATH = '/api/dev/agent/models';
+
+/**
+ * The allowance block as the client trusts it: numbers that are numbers, a
+ * null daily limit kept as null, anything malformed dropped. Null when the
+ * block is absent or not an object.
+ */
+export function readAllowance(value: unknown): CallerAllowance | null {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
+  const source = value as Record<string, unknown>;
+  const count = (key: string): number | undefined => {
+    const raw = source[key];
+    return typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 ? raw : undefined;
+  };
+  const allowance: CallerAllowance = {};
+  const used = count('tokens_used_today');
+  if (used !== undefined) allowance.tokens_used_today = used;
+  if (source.tokens_limit_today === null) allowance.tokens_limit_today = null;
+  else {
+    const limit = count('tokens_limit_today');
+    if (limit !== undefined) allowance.tokens_limit_today = limit;
+  }
+  if (typeof source.window_resets_at === 'string' && !Number.isNaN(Date.parse(source.window_resets_at))) {
+    allowance.window_resets_at = source.window_resets_at;
+  }
+  const concurrency = count('concurrency_limit');
+  if (concurrency !== undefined) allowance.concurrency_limit = concurrency;
+  const inFlight = count('concurrency_in_flight');
+  if (inFlight !== undefined) allowance.concurrency_in_flight = inFlight;
+  return Object.keys(allowance).length === 0 ? null : allowance;
+}
 
 export interface GatewayTransportOptions {
   /**
@@ -242,6 +273,22 @@ export class EventiumGatewayTransport implements ModelTransport {
     return body.models as ModelDescriptor[];
   }
 
+  /**
+   * The caller's allowance from the model list, or null.
+   *
+   * Never throws: this informs sizing and display, and a failed read must
+   * leave the caller on its defaults rather than fail the work it informs.
+   */
+  async allowance(signal?: AbortSignal): Promise<CallerAllowance | null> {
+    try {
+      const response = await this.request(MODELS_PATH, { method: 'GET' }, signal);
+      const body = (await response.json()) as { allowance?: unknown };
+      return readAllowance(body.allowance);
+    } catch {
+      return null;
+    }
+  }
+
   async *turn(request: TurnRequest, signal?: AbortSignal): AsyncIterable<TransportEvent> {
     let attempt = 0;
 
@@ -342,13 +389,21 @@ export class EventiumGatewayTransport implements ModelTransport {
         if (!retryable || attempt >= this.maxRetries) throw error;
 
         const explicit = error instanceof EventiumRuntimeError ? error.retryAfterMs : undefined;
-        const delay = explicit ?? backoffMs(attempt, 500, 15_000, this.random);
+        // A stated Retry-After is honoured, but never below half a second: a
+        // `Retry-After: 0` would otherwise spend every retry in one instant.
+        const delay = explicit !== undefined ? Math.max(explicit, 500) : backoffMs(attempt, 500, 15_000, this.random);
         attempt += 1;
+        const details =
+          error instanceof EventiumRuntimeError && error.details !== null && typeof error.details === 'object'
+            ? (error.details as Record<string, unknown>)
+            : {};
         yield {
           type: 'retry',
           attempt,
           delayMs: delay,
           reason: describe(error),
+          ...(error instanceof EventiumRuntimeError && error.code ? { code: error.code } : {}),
+          ...(typeof details.window === 'string' ? { window: details.window } : {}),
         };
         await this.sleep(delay, signal);
       }

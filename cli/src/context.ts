@@ -11,6 +11,7 @@ import path from 'node:path';
 
 import {
   EventiumRuntimeError,
+  normaliseModelChoice,
   normaliseRoot,
   resolveBaseUrl,
   type PermissionMode,
@@ -133,7 +134,8 @@ export async function createContext(options: ContextOptions = {}): Promise<Conte
     workspaceRoot,
     // Empty when nothing is configured: the gateway is asked at the point a
     // turn is built. A client-side default here is a client choosing a vendor.
-    model: config.model ?? DEFAULT_MODEL ?? '',
+    // "auto" is the same as unset: the model the platform recommends.
+    model: normaliseModelChoice(config.model ?? DEFAULT_MODEL ?? ''),
     permissionMode: config.permissionMode ?? DEFAULT_PERMISSION_MODE,
     style,
     glyphs: marks,

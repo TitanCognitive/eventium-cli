@@ -40,6 +40,7 @@ import {
   formatHandle,
   parseHandle,
   SessionStore,
+  sessionRequests,
   type DiscoveredSession,
 } from '@eventium/agent-runtime';
 
@@ -95,7 +96,7 @@ export async function runSessions(context: Context, args: ParsedArgs): Promise<n
   }
   write(
     `\n${style.dim('Resume one with: eventium resume <id>')}` +
-      `${style.dim('  ·  branch one with: eventium sessions --fork <id> --at <turn>')}\n`,
+      `${style.dim('  ·  branch one with: eventium sessions --fork <id> --at <request>')}\n`,
   );
   // Named here because the limitation is otherwise invisible: this list is
   // scoped to THIS checkout by construction, so a developer whose run started
@@ -263,12 +264,18 @@ async function forkSession(
   // Default to one turn before the end, because forking at the LAST turn
   // produces a copy rather than a branch — which is almost never what someone
   // asking to fork wants, and is confusing when it silently happens.
+  //
+  // `--at` counts REQUESTS, which is what `fork` keeps. A session's `turns`
+  // counts model calls (a request that uses a tool is several), and taking
+  // the default from it kept later requests in the branch (measured
+  // 2026-12-23).
+  const requests = sessionRequests(source.messages).length;
   const requested = flagNumber(args, 'at');
-  const atTurn = requested ?? Math.max(0, source.meta.turns - 1);
+  const atTurn = requested ?? Math.max(0, requests - 1);
 
-  if (requested !== undefined && requested > source.meta.turns) {
+  if (requested !== undefined && requested > requests) {
     write(
-      `${style.danger(`That session has ${source.meta.turns} turns.`)} ` +
+      `${style.danger(`That session has ${requests} request${requests === 1 ? '' : 's'}.`)} ` +
         `${style.dim(`--at ${requested} is past the end.`)}\n`,
     );
     return 2;
@@ -288,7 +295,7 @@ async function forkSession(
 
   write(
     `${style.ok(context.glyphs.check)} Branched ${style.bold(resolved.slice(0, 8))} ` +
-      `at turn ${atTurn} → ${style.bold(forked.meta.id.slice(0, 8))}\n`,
+      `after request ${atTurn} → ${style.bold(forked.meta.id.slice(0, 8))}\n`,
   );
   // Said explicitly, because "branched" could reasonably be read as having
   // moved or truncated the original.

@@ -301,7 +301,7 @@ export class Renderer {
     reason: string;
   }): void {
     const parts = [
-      `${options.turns} turn${options.turns === 1 ? '' : 's'}`,
+      `${options.turns} model call${options.turns === 1 ? '' : 's'}`,
       formatDuration(options.elapsedMs),
     ];
     if (options.usage.input_tokens || options.usage.output_tokens) {

@@ -23,7 +23,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createRuntime } from '../src/runtime.js';
 import { ScriptedTransport } from '../src/transport/scripted.js';
 import { SUBTASK_TOOL_NAME } from '../src/agent/subtask.js';
-import type { AgentEvent, ClientIdentity, ToolContext } from '../src/types.js';
+import type { AgentEvent, ClientIdentity, ModelTransport, ToolContext } from '../src/types.js';
 
 const client: ClientIdentity = { name: 'test', version: '0.1.0', surface: 'test' };
 
@@ -214,3 +214,111 @@ function context(workspaceRoot: string): ToolContext {
     audit: () => {},
   };
 }
+
+describe('children in flight', () => {
+  it('never has more than two model calls in flight, and does run two at once', async () => {
+    // The platform admits two model calls in flight per account; a third is
+    // refused. Peak 2 shows the pool is bounded AND still parallel: a peak
+    // of 1 would pass a "no more than two" check while running serially.
+    const scripted = new ScriptedTransport({
+      turns: Array.from({ length: 5 }, () => ({ text: 'child done', stopReason: 'end_turn' as const })),
+    });
+    let inFlight = 0;
+    let peak = 0;
+    const counting: ModelTransport = {
+      id: 'counting',
+      description: 'counts concurrent turns',
+      listModels: () => scripted.listModels(),
+      async *turn(request) {
+        inFlight += 1;
+        peak = Math.max(peak, inFlight);
+        try {
+          await new Promise((resolve) => setTimeout(resolve, 25));
+          yield* scripted.turn(request);
+        } finally {
+          inFlight -= 1;
+        }
+      },
+    };
+    const runtime = await createRuntime({
+      workspaceRoot: root,
+      transport: counting,
+      model: 'scripted-model',
+      client,
+      permissionMode: 'trusted',
+      sessionRoot: path.join(root, '.sessions'),
+      auditToFile: false,
+      subtasks: true,
+    });
+
+    const tool = runtime.tools.get(SUBTASK_TOOL_NAME)!;
+    const result = await tool.run(
+      { tasks: ['task 1', 'task 2', 'task 3', 'task 4', 'task 5'] },
+      context(runtime.workspaceRoot),
+    );
+
+    expect((result.detail as { subtasks: unknown[] }).subtasks).toHaveLength(5);
+    expect(peak).toBe(2);
+    await runtime.close();
+  });
+});
+
+describe('children sized from the service', () => {
+  async function peakWith(allowance: Record<string, number> | null | 'throws'): Promise<number> {
+    const scripted = new ScriptedTransport({
+      turns: Array.from({ length: 4 }, () => ({ text: 'child done', stopReason: 'end_turn' as const })),
+    });
+    let inFlight = 0;
+    let peak = 0;
+    const counting: ModelTransport = {
+      id: 'counting',
+      description: 'counts concurrent turns and reports an allowance',
+      listModels: () => scripted.listModels(),
+      async *turn(request) {
+        inFlight += 1;
+        peak = Math.max(peak, inFlight);
+        try {
+          await new Promise((resolve) => setTimeout(resolve, 25));
+          yield* scripted.turn(request);
+        } finally {
+          inFlight -= 1;
+        }
+      },
+      allowance: async () => {
+        if (allowance === 'throws') throw new Error('read failed');
+        return allowance;
+      },
+    };
+    const runtime = await createRuntime({
+      workspaceRoot: root,
+      transport: counting,
+      model: 'scripted-model',
+      client,
+      permissionMode: 'trusted',
+      sessionRoot: path.join(root, '.sessions'),
+      auditToFile: false,
+      subtasks: true,
+    });
+    const tool = runtime.tools.get(SUBTASK_TOOL_NAME)!;
+    await tool.run({ tasks: ['a', 'b', 'c', 'd'] }, context(runtime.workspaceRoot));
+    await runtime.close();
+    return peak;
+  }
+
+  it('runs one at a time when another surface holds one of two slots', async () => {
+    expect(await peakWith({ concurrency_limit: 2, concurrency_in_flight: 1 })).toBe(1);
+  });
+
+  it('still runs, one at a time, when no slot is free', async () => {
+    expect(await peakWith({ concurrency_limit: 2, concurrency_in_flight: 2 })).toBe(1);
+  });
+
+  it('uses the client cap when the service reports nothing, or the read fails', async () => {
+    expect(await peakWith(null)).toBe(2);
+    expect(await peakWith('throws')).toBe(2);
+  });
+
+  it('never exceeds the client cap, whatever the service allows', async () => {
+    expect(await peakWith({ concurrency_limit: 8, concurrency_in_flight: 0 })).toBe(2);
+  });
+});

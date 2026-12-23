@@ -13,7 +13,18 @@ import {
 } from '@eventium/agent-runtime';
 import { promises as fs } from 'node:fs';
 
-import { EventiumRuntimeError, MODELS_PATH } from '@eventium/agent-runtime';
+import {
+  AUTO_MODEL_LABEL,
+  EventiumRuntimeError,
+  MODELS_PATH,
+  MODEL_MEMORY_NOTE,
+  describeAllowance,
+  describeUnavailable,
+  modelDisplayName,
+  modelFacts,
+  readAllowance,
+  type ModelDescriptor,
+} from '@eventium/agent-runtime';
 
 import { flagBoolean, type ParsedArgs } from '../args.js';
 import {
@@ -292,35 +303,51 @@ async function listModels(context: Context): Promise<number> {
   }
 
   const body = (await response.json()) as {
-    models?: {
-      id?: string;
-      provider?: string;
-      available?: boolean;
-      unavailable_reason?: string;
-      default?: boolean;
-      context_window?: number;
-    }[];
+    models?: ModelDescriptor[];
+    reasons?: Record<string, unknown> | null;
+    allowance?: unknown;
   };
 
-  const models = body.models ?? [];
+  const models = (body.models ?? []).filter((model) => typeof model?.id === 'string');
   if (models.length === 0) {
     write(`${style.dim('The gateway reported no models.')}\n`);
     return 1;
   }
 
+  // Same words as the extension's picker, from the same runtime module.
+  // Available models first, then the unavailable ones with the reason in
+  // words; the raw code is shown only when nothing better is known.
+  const auto = !context.model;
+  const ordered = [...models.filter((m) => m.available), ...models.filter((m) => !m.available)];
   write('\n');
-  for (const model of models) {
+  for (const model of ordered) {
     const marker = model.available
       ? style.ok(context.glyphs.check)
       : style.warn(context.glyphs.cross);
-    const name = model.id === context.model ? style.bold(`${model.id} (active)`) : style.bold(model.id ?? '?');
-    write(`  ${marker} ${name.padEnd(32)} ${style.dim(model.provider ?? '')}`);
-    if (model.default) write(style.dim(' · default'));
-    if (!model.available && model.unavailable_reason) {
-      write(` ${style.warn(model.unavailable_reason)}`);
+    const label = modelDisplayName(model);
+    const active = model.id === context.model || (auto && model.default === true && model.available);
+    const name = style.bold(active ? `${label} (active)` : label);
+    const parts = [model.provider, label !== model.id ? model.id : undefined].filter(Boolean);
+    write(`  ${marker} ${name.padEnd(32)} ${style.dim(parts.join(' · '))}`);
+    if (model.available) {
+      if (model.default) write(style.dim(` · ${AUTO_MODEL_LABEL.toLowerCase()}`));
+      write(style.dim(` · ${modelFacts(model)}`));
+    } else {
+      write(` ${style.warn(describeUnavailable(model, body.reasons ?? null).message)}`);
     }
     write('\n');
   }
   write('\n');
+  write(
+    style.dim(
+      auto
+        ? `  Using ${AUTO_MODEL_LABEL.toLowerCase()}: the model the platform recommends. Pin one with \`eventium config set model <id>\`.\n`
+        : `  Pinned to ${context.model}. Return to ${AUTO_MODEL_LABEL.toLowerCase()} with \`eventium config set model auto\`.\n`,
+    ),
+  );
+  // The caller's allowance, only when the service reports it.
+  const allowanceLine = describeAllowance(readAllowance(body.allowance));
+  if (allowanceLine) write(style.dim(`  ${allowanceLine}\n`));
+  write(style.dim(`  ${MODEL_MEMORY_NOTE}\n\n`));
   return 0;
 }

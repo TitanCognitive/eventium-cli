@@ -50,7 +50,15 @@ export function isFeedbackRating(value: string): value is FeedbackRating {
 export const MAX_FEEDBACK_NOTE = 500;
 
 export interface FeedbackEntry {
+  /** The model call that produced the answer rated, as `turn_end.turn` numbers it. */
   readonly turn: number;
+  /**
+   * The request that answer served, counted the way `sessionRequests` counts
+   * them (1 is the first instruction). A separate field rather than a new
+   * meaning for `turn`, so entries written before it existed still read the
+   * same. Absent on those entries.
+   */
+  readonly exchange?: number;
   readonly rating: FeedbackRating;
   readonly note?: string;
 }
@@ -66,6 +74,7 @@ export function recordFeedback(audit: AuditSink, entry: FeedbackEntry): Feedback
   const note = (entry.note ?? '').trim().slice(0, MAX_FEEDBACK_NOTE);
   const recorded: FeedbackEntry = {
     turn: entry.turn,
+    ...(entry.exchange === undefined ? {} : { exchange: entry.exchange }),
     rating: entry.rating,
     ...(note === '' ? {} : { note }),
   };
@@ -91,7 +100,13 @@ export function readFeedback(
     const rating = String(record.data.rating ?? '');
     if (!Number.isFinite(turn) || !isFeedbackRating(rating)) continue;
     const note = typeof record.data.note === 'string' ? record.data.note : undefined;
-    marks.set(turn, { turn, rating, ...(note === undefined ? {} : { note }) });
+    const exchange = Number(record.data.exchange);
+    marks.set(turn, {
+      turn,
+      ...(Number.isInteger(exchange) && exchange >= 1 ? { exchange } : {}),
+      rating,
+      ...(note === undefined ? {} : { note }),
+    });
   }
   return marks;
 }

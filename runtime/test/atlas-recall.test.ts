@@ -203,9 +203,11 @@ describe('recallProjectContext: the three states, and which reason', () => {
     // One collapsed "ungrounded" would tell a developer whose workspace is
     // simply unconfigured to go ask for an access grant.
     const remedies = Object.values(UNGROUNDED_REMEDIES);
-    expect(remedies).toHaveLength(4);
+    // Five since memory_warming: a scope still being prepared is told to ask
+    // again shortly, which is not the remedy for a recall that failed.
+    expect(remedies).toHaveLength(5);
     expect(new Set(remedies).size, 'two reasons sharing a sentence is a collapsed distinction')
-      .toBe(4);
+      .toBe(5);
     for (const remedy of remedies) expect(remedy.trim()).not.toBe('');
   });
 });
