@@ -66,7 +66,7 @@ describe('Atlas memory tools', () => {
     expect(calls).toEqual(['tools/list']);
   });
 
-  it('classifies recall as a read and store as a write', async () => {
+  it('classifies recall as a read and every memory write in the always-ask tier', async () => {
     // The asymmetry is the feature. `wrapMcpTool` defaults everything to
     // `network`, which asks under every mode but `trusted` — and a
     // confirmation dialog on every recall makes memory worse than useless,
@@ -79,9 +79,11 @@ describe('Atlas memory tools', () => {
     expect(risk.memory_recall).toBe('read');
     expect(risk.memory_recent).toBe('read');
     // Durable, shared, cross-session, and the one a model reaches for too
-    // eagerly. It asks.
-    expect(risk.memory_store).toBe('write');
-    expect(risk.memory_consolidate).toBe('write');
+    // eagerly. It ALWAYS asks, is never remembered, and an allow rule cannot
+    // grant it: the `memory_write` tier (security review, 2026-12-23). Read here
+    // from tools DISCOVERED from the server, not from a local declaration.
+    expect(risk.memory_store).toBe('memory_write');
+    expect(risk.memory_consolidate).toBe('memory_write');
   });
 
   it('registers nothing the server did not offer', async () => {

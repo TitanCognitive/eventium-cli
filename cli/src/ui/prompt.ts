@@ -20,7 +20,7 @@
 
 import { createInterface, type Interface } from 'node:readline/promises';
 
-import type { PermissionOutcome, PermissionRequest } from '@eventium/agent-runtime';
+import { isAlwaysAskRisk, type PermissionOutcome, type PermissionRequest } from '@eventium/agent-runtime';
 
 import type { Glyphs } from './brand.js';
 import { Style, truncate, wrapText } from './terminal.js';
@@ -96,6 +96,19 @@ export class TerminalPrompter {
       output.write(`  ${style.dim('command:')} ${truncate(request.command, width - 12)}\n`);
     }
 
+    // A memory write is approved by reading it: the whole text, every line,
+    // never truncated. It is stored in project memory and read back into later
+    // turns, so a summary here would be approving something unread.
+    if (request.content !== undefined) {
+      output.write(`  ${style.dim('will store in project memory:')}\n`);
+      for (const line of request.content.split(/\r?\n/)) {
+        output.write(`    ${wrapText(line, width - 4, '    ')}\n`);
+      }
+    }
+
+    // Never "always" for a memory write: each one is asked and read on its own.
+    const offerAlways = !isAlwaysAskRisk(request.risk);
+
     // Every path, not a summary. A patch that also touches package.json must
     // not be approved on the strength of its first filename.
     if (request.paths && request.paths.length > 0) {
@@ -108,7 +121,7 @@ export class TerminalPrompter {
     }
 
     const answer = await this.ask(
-      `  ${style.bold('Allow?')} ${style.dim('[y]es / [n]o / [a]lways for this / [q]uit')} ${style.dim('(default: no)')} `,
+      `  ${style.bold('Allow?')} ${style.dim(offerAlways ? '[y]es / [n]o / [a]lways for this / [q]uit' : '[y]es / [n]o / [q]uit')} ${style.dim('(default: no)')} `,
       signal,
     );
 
@@ -124,6 +137,9 @@ export class TerminalPrompter {
         return { decision: 'allow', reason: 'Allowed once by the user.' };
       case 'a':
       case 'always':
+        // Not offered for a memory write, so it is not an answer to one: it
+        // falls through to a refusal rather than meaning "yes".
+        if (!offerAlways) return { decision: 'deny', reason: 'The user did not allow this action.' };
         return {
           decision: 'allow',
           reason: 'Allowed by the user for the rest of this session.',

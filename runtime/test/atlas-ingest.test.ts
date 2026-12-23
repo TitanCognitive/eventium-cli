@@ -25,6 +25,9 @@ import type { AgentEvent, ClientIdentity, PermissionPrompter, Tool } from '../sr
 
 const client: ClientIdentity = { name: 'eventium-cli', version: '0.1.0', surface: 'test' };
 
+/** The tools these fixtures name, as a session registry would list them. */
+const REGISTERED: ReadonlySet<string> = new Set(['write_file', 'read_file']);
+
 const base = (over: Partial<ExecutionOutcome> = {}): ExecutionOutcome => ({
   toolsUsed: { write_file: 2, read_file: 1 },
   risks: { write_file: 'write', read_file: 'read' },
@@ -170,6 +173,7 @@ describe('ingestOutcome reports every skip, and the right one', () => {
       storeAvailable: true,
       scope: { workspaceId: 'ws_1' },
       outcome: base(),
+      registeredTools: REGISTERED,
       authorize: allow,
       invoke,
     });
@@ -186,6 +190,7 @@ describe('ingestOutcome reports every skip, and the right one', () => {
       storeAvailable: false,
       scope: {},
       outcome: base(),
+      registeredTools: REGISTERED,
       authorize: allow,
       invoke,
     });
@@ -201,6 +206,7 @@ describe('ingestOutcome reports every skip, and the right one', () => {
       storeAvailable: true,
       scope: { workspaceId: 'ws_1' },
       outcome: base({ toolsUsed: { read_file: 1 }, risks: { read_file: 'read' } }),
+      registeredTools: REGISTERED,
       authorize: async () => {
         asked = true;
         return true;
@@ -217,6 +223,7 @@ describe('ingestOutcome reports every skip, and the right one', () => {
       storeAvailable: true,
       scope: { workspaceId: 'ws_1' },
       outcome: base({ endReason: 'cancelled' }),
+      registeredTools: REGISTERED,
       authorize: allow,
       invoke,
     });
@@ -230,6 +237,7 @@ describe('ingestOutcome reports every skip, and the right one', () => {
       storeAvailable: true,
       scope: { workspaceId: 'ws_1' },
       outcome: base(),
+      registeredTools: REGISTERED,
       authorize: async () => false,
       invoke: async () => {
         invoked = true;
@@ -247,8 +255,9 @@ describe('ingestOutcome reports every skip, and the right one', () => {
       storeAvailable: true,
       scope: { workspaceId: 'ws_1' },
       outcome: base(),
-      authorize: async (fact) => {
-        shown = fact;
+      registeredTools: REGISTERED,
+      authorize: async (args) => {
+        shown = args.text;
         return true;
       },
       invoke,
@@ -264,6 +273,7 @@ describe('ingestOutcome reports every skip, and the right one', () => {
       storeAvailable: true,
       scope: { workspaceId: 'ws_1' },
       outcome: base(),
+      registeredTools: REGISTERED,
       authorize: allow,
       invoke: async () => {
         throw new Error('ECONNRESET while sending sk-live-leak');

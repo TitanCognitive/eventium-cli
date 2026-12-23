@@ -89,7 +89,24 @@ const HARD_DENIED_COMMAND_PATTERNS: readonly { pattern: RegExp; reason: string }
  * through the public API rather than this function -- a guard that fails if
  * two modes ever collapse again.
  */
+/**
+ * A risk that ALWAYS asks, except in `deny` mode where it is denied; that an
+ * allow rule cannot grant; and whose answer is never remembered.
+ *
+ * Today that is `memory_write`: a write to shared project memory, which later
+ * turns and other people read back. A remembered "allow for this session" is
+ * keyed `tool:risk:paths`, and a memory write has no paths, so one answer would
+ * cover every later write in the session; `trusted` mode would allow it with no
+ * question at all. Either way text could reach memory that no person read,
+ * which is the planted-instruction path. Security review,
+ * 2026-12-23. Exported so a prompt can leave out "always allow" for these.
+ */
+export function isAlwaysAskRisk(risk: ToolRisk): boolean {
+  return risk === 'memory_write';
+}
+
 function baselineDecision(mode: PermissionMode, risk: ToolRisk): 'allow' | 'ask' | 'deny' {
+  if (isAlwaysAskRisk(risk)) return mode === 'deny' ? 'deny' : 'ask';
   switch (mode) {
     // Reads only, and never a question: the point of this mode is that it
     // cannot block on a prompt nobody is there to answer.
@@ -171,8 +188,12 @@ export class PermissionEngine {
       };
     }
 
-    // 3. Explicit allow rules.
-    const allowRule = this.rules.find((rule) => rule.effect === 'allow' && ruleMatches(rule, request));
+    // 3. Explicit allow rules. Not for an always-ask risk: a rule (even `*`)
+    // granting a memory write would be the unread write the tier exists to stop.
+    // Deny rules above still apply to it.
+    const allowRule = isAlwaysAskRisk(request.risk)
+      ? undefined
+      : this.rules.find((rule) => rule.effect === 'allow' && ruleMatches(rule, request));
     if (allowRule) {
       return {
         decision: 'allow',
@@ -183,7 +204,7 @@ export class PermissionEngine {
 
     // 4. Already answered this session.
     const key = rememberKey(request);
-    if (this.remembered.has(key)) {
+    if (!isAlwaysAskRisk(request.risk) && this.remembered.has(key)) {
       return {
         decision: 'allow',
         reason: 'Allowed earlier in this session.',
@@ -228,7 +249,8 @@ export class PermissionEngine {
     }
 
     const answer = await this.prompter(request, signal);
-    if (answer.decision === 'allow' && answer.remember) {
+    // An always-ask answer is never cached, whatever the prompter sent.
+    if (answer.decision === 'allow' && answer.remember && !isAlwaysAskRisk(request.risk)) {
       this.remembered.add(key);
     }
     // The source is stamped here rather than taken from the answer: the

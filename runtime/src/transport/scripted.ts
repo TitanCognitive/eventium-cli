@@ -27,7 +27,7 @@ export interface ScriptedTurn {
   stopReason?: 'end_turn' | 'tool_use' | 'max_tokens';
   usage?: { input_tokens: number; output_tokens: number };
   /** Emit a transport error instead of content. */
-  error?: { code: string; message: string; retryable: boolean };
+  error?: { code: string; message: string; retryable: boolean; reason?: string };
 }
 
 export interface ScriptedTransportOptions {

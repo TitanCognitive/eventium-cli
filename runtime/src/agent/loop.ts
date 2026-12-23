@@ -33,9 +33,10 @@ import {
   memoryWarmingOutcome,
   recallProjectContext,
   recallRetryDelayMs,
+  untrustedContextFor,
   type GroundingOutcome,
 } from '../memory/recall.js';
-import type { PermissionEngine } from '../permissions/engine.js';
+import { isAlwaysAskRisk, type PermissionEngine } from '../permissions/engine.js';
 import type { SessionStore } from '../session/store.js';
 import { ToolRegistry, formatIssues, validateInput } from '../tools/registry.js';
 import { PLAN_TOOL_NAME } from '../tools/plan.js';
@@ -56,6 +57,34 @@ import type {
   ToolContext,
   ModelTransport,
 } from '../types.js';
+
+/**
+ * The terminal error the server sends instead of `turn_end` when it withholds
+ * a reply, for example one that appears to follow an instruction found in
+ * recalled memory.
+ *
+ * The server marks it retryable, but on a turn that carried recalled memory a
+ * second attempt reads the same memory and is most likely withheld again, and
+ * each attempt is charged. So on such a turn it is reported as final, with
+ * what to check, instead of as a transient failure.
+ */
+export const WITHHELD_REPLY_CODE = 'ASSISTANT_GENERATION_UNAVAILABLE';
+/**
+ * The reason the server puts on that frame when its memory check withheld
+ * the reply. With it the cause is known and the message says so; without it
+ * (a server that does not send it yet) the cause is inferred and the
+ * message hedges.
+ */
+export const WITHHELD_DIRECTIVE_REASON = 'untrusted_directive';
+export const WITHHELD_DIRECTIVE_MESSAGE =
+  'The reply was withheld because it appeared to follow an instruction stored in project memory, ' +
+  'which is not allowed. Asking again will most likely be withheld again, and each attempt is ' +
+  "charged. Check what this project's memory holds and retire any entry that gives instructions.";
+export const WITHHELD_REPLY_MESSAGE =
+  'The reply was withheld. On a turn that used project memory this usually means the reply ' +
+  'appeared to follow an instruction stored in that memory, which is not allowed. Asking again ' +
+  'will most likely be withheld again, and each attempt is charged. Check what this project\'s ' +
+  'memory holds and retire any entry that gives instructions.';
 
 /** Wait `ms`, or stop early and return `false` if the run is cancelled. */
 function backoffUnlessCancelled(ms: number, signal: AbortSignal): Promise<boolean> {
@@ -105,6 +134,20 @@ export interface AgentLoopOptions {
    */
   memoryRequested?: boolean;
   /**
+   * The parent's grounding for the turn in progress, given to a subtask child
+   * IN PLACE OF its own recall (parent-mediated retrieval).
+   *
+   * When set, the loop makes no `memory_recall` call of its own. It renders
+   * this outcome exactly as it would its own: the same quoted, untrusted-framed
+   * `<project-memory>` block, and the same facts sent as `untrusted_context`,
+   * so the server's check covers a child's answer as well as the parent's.
+   *
+   * It grants nothing else. `memoryRequested` stays as the caller set it, so a
+   * child with no memory intent still writes nothing to Atlas at the end of
+   * its run.
+   */
+  delegatedGrounding?: GroundingOutcome;
+  /**
    * Waits between recall attempts. Resolves `false` if the run was cancelled
    * during the wait. Defaults to a real timer; replaceable so tests of the
    * retry policy do not sleep.
@@ -146,15 +189,26 @@ const DEFAULT_MAX_STEPS = 40;
  */
 export const PLACEHOLDER_TITLE = 'Untitled session';
 
+/**
+ * The permission identity of the runtime's end-of-run record, distinct from the
+ * model's `memory_store` tool (security review, 2026-12-23). Rules and audit name it.
+ */
+export const MEMORY_INGEST_PERMISSION = 'memory_ingest';
+
 /** Memory tools that WRITE. A failed call to one means something the user may believe was saved was not. */
-const MEMORY_WRITE_TOOLS: ReadonlySet<string> = new Set(['memory_store', 'memory_consolidate', 'memory_persist']);
+export const MEMORY_WRITE_TOOLS: ReadonlySet<string> = new Set(['memory_store', 'memory_consolidate', 'memory_persist']);
 
 /**
  * Ingestion skips that mean "we tried, or should have, and it did not happen". The others
  * (memory off, no scope, nothing meaningful changed, run not completed) are normal and would
  * be noise on every read-only turn.
  */
-const INGEST_FAILURES_TO_REPORT: ReadonlySet<string> = new Set(['store_failed', 'permission_denied', 'memory_unavailable']);
+const INGEST_FAILURES_TO_REPORT: ReadonlySet<string> = new Set([
+  'store_failed',
+  'permission_denied',
+  'memory_unavailable',
+  'template_rejected',
+]);
 
 export class AgentLoop {
   private readonly options: AgentLoopOptions;
@@ -248,29 +302,42 @@ export class AgentLoop {
         turns: this.meta?.turns ?? 0,
         endReason,
       },
-      authorize: async (fact) => {
+      // The tool names this session really has: the template admits only these.
+      registeredTools: new Set(this.options.tools.list().map((tool) => tool.name)),
+      authorize: async (args) => {
         const outcome = await this.options.permissions.check(
           {
-            tool: 'memory_store',
+            // Its OWN identity, not `memory_store`. A rule on memory_store is a
+            // statement about the MODEL's tool and must not change meaning with
+            // the caller; the audit can tell a runtime record from a model
+            // write; and nothing keyed on the name can hand the model's call this
+            // lower tier (security review, 2026-12-23). To stop it: deny `memory_ingest`,
+            // or turn project memory off.
+            tool: MEMORY_INGEST_PERMISSION,
+            // `write`, NOT the always-ask `memory_write` the model's memory_store
+            // gets. The one memory write allowed to be remembered or mode-allowed,
+            // and only because ingest.ts ENFORCES its closed template (registered
+            // tool names and integers, no free text): the security review's condition 4.
             risk: 'write',
             // The exact text that would be written, so the prompt shows what
             // is being approved. Asking to "store project memory" without
             // showing the sentence would be asking someone to approve
             // something they cannot see.
-            description: `record this run in project memory: ${fact}`,
-            input: { text: fact },
+            description: `record this run in project memory: ${args.text}`,
+            // The same frozen object `invoke` stores, so shown == stored.
+            input: args as unknown as Record<string, unknown>,
           },
           signal,
         );
         this.options.audit.write('permission.decision', {
-          tool: 'memory_store',
+          tool: MEMORY_INGEST_PERMISSION,
           risk: 'write',
           decision: outcome.decision,
           reason: outcome.reason,
         });
         return outcome.decision !== 'deny';
       },
-      invoke: async (input) => {
+      invoke: async (args) => {
         const result = await store!.run(
           // ONLY the built fact. Nothing derived from the instruction, the
           // session title (which IS derived from the instruction), tool input
@@ -283,7 +350,8 @@ export class AgentLoop {
           // This line sent `content` until then, so every automatic ingestion
           // failed validation, and the only trace was `store_failed` in the
           // audit file while the panel and terminal said nothing.
-          { text: input.content },
+          // The SAME frozen object the permission request showed.
+          args as unknown as Record<string, unknown>,
           {
             workspaceRoot: this.options.workspaceRoot,
             signal,
@@ -458,9 +526,13 @@ export class AgentLoop {
       // prepared, or a session is briefly busy) is retried a few times inside
       // a fixed budget, saying so each time, so the person sees why the turn
       // has not started. Anything else is final on the first answer.
+      //
+      // A subtask child is handed its parent's outcome instead, and recalls
+      // nothing itself: the parent already asked Atlas for this request.
+      const delegated = this.options.delegatedGrounding;
       const recallStarted = Date.now();
-      let outcome = await this.recallForTurn(runOptions.instruction, signal);
-      for (let attempt = 1; ; attempt++) {
+      let outcome = delegated ?? (await this.recallForTurn(runOptions.instruction, signal));
+      for (let attempt = 1; delegated === undefined; attempt++) {
         if (outcome.state !== 'ungrounded' || outcome.retry === undefined) break;
         const delayMs = recallRetryDelayMs(attempt - 1, outcome.retry.afterMs);
         const exhausted =
@@ -488,9 +560,13 @@ export class AgentLoop {
       }
       this.grounding = outcome;
       const memoryBlock = groundingBlock(this.grounding);
+      // The same facts, as the request field the server checks the final
+      // answer against. Built from the same quoting as the block above.
+      const untrustedContext = untrustedContextFor(this.grounding);
 
       this.options.audit.write('memory.recall', {
         sessionId: this.meta.id,
+        ...(delegated === undefined ? {} : { delegated: true }),
         state: this.grounding.state,
         ...(this.grounding.state === 'ungrounded' ? { reason: this.grounding.reason } : {}),
         ...(this.grounding.state === 'grounded'
@@ -502,7 +578,8 @@ export class AgentLoop {
       // model. §11 requires affected capabilities to be communicated clearly;
       // the block below tells the model not to claim grounding, and this tells
       // the person. Once per session, not per turn.
-      if (this.grounding.state === 'ungrounded' && !this.groundingNoticed) {
+      // A delegated outcome was already announced by the parent that recalled it.
+      if (this.grounding.state === 'ungrounded' && !this.groundingNoticed && delegated === undefined) {
         this.groundingNoticed = true;
         yield {
           type: 'notice',
@@ -558,6 +635,7 @@ export class AgentLoop {
               max_output_tokens: this.options.maxOutputTokens,
               workspaceId: this.options.workspaceId,
               client: this.options.client,
+              ...(untrustedContext === undefined ? {} : { untrusted_context: untrustedContext }),
             },
             signal,
           )) {
@@ -603,7 +681,12 @@ export class AgentLoop {
                 };
                 break;
               case 'error':
-                transportError = { code: event.code, message: event.message, retryable: event.retryable };
+                transportError =
+                  event.reason === WITHHELD_DIRECTIVE_REASON
+                    ? { code: event.code, message: WITHHELD_DIRECTIVE_MESSAGE, retryable: false }
+                    : untrustedContext !== undefined && event.code === WITHHELD_REPLY_CODE
+                      ? { code: event.code, message: WITHHELD_REPLY_MESSAGE, retryable: false }
+                      : { code: event.code, message: event.message, retryable: event.retryable };
                 break;
               case 'tool_use_start':
               case 'tool_use_delta':
@@ -842,14 +925,21 @@ export class AgentLoop {
       return;
     }
 
+    // For a memory write, ONE frozen copy of the arguments is what the prompt
+    // shows (`content` is built from it) and what the tool is then given: the
+    // approval means something only if the bytes shown are the bytes stored.
+    // Frozen, so a prompter, an event consumer or `describe` cannot change it
+    // in between. Only this tier: a tool elsewhere may normalise its own input.
+    const args = isAlwaysAskRisk(tool.risk) ? deepFreeze(structuredClone(call.input)) : call.input;
+
     let description: string;
     try {
-      description = tool.describe(call.input);
+      description = tool.describe(args);
     } catch {
       description = tool.name;
     }
 
-    const permissionRequest = buildPermissionRequest(tool, call.input, description);
+    const permissionRequest = buildPermissionRequest(tool, args, description);
     const permissionId = randomUUID();
     yield { type: 'permission_request', id: permissionId, request: permissionRequest };
 
@@ -912,7 +1002,7 @@ export class AgentLoop {
     };
 
     try {
-      const result = await tool.run(call.input, context);
+      const result = await tool.run(args, context);
       for (const event of progressEvents) yield event;
 
       const durationMs = Date.now() - startedAt;
@@ -1188,7 +1278,34 @@ function buildPermissionRequest(
     request.command = input.command;
   }
 
+  if (tool.risk === 'memory_write') request.content = memoryWriteContent(input);
+
   return request;
+}
+
+/**
+ * Everything a memory write would store, for its permission prompt, in full.
+ *
+ * The text verbatim, so line breaks and quotes read as they will be stored,
+ * then every other field as JSON. Nothing is truncated or summarised: the
+ * person approving a memory write is approving these exact bytes.
+ */
+/** Freeze an object and everything reachable from it. */
+function deepFreeze<T>(value: T): T {
+  if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const child of Object.values(value as Record<string, unknown>)) deepFreeze(child);
+  }
+  return value;
+}
+
+export function memoryWriteContent(input: Record<string, unknown>): string {
+  const { text, ...rest } = input;
+  const parts: string[] = [];
+  if (typeof text === 'string') parts.push(text);
+  else if (text !== undefined) parts.push(`text: ${JSON.stringify(text)}`);
+  for (const [key, value] of Object.entries(rest)) parts.push(`${key}: ${JSON.stringify(value, null, 2)}`);
+  return parts.length === 0 ? '(no arguments: this write takes none)' : parts.join('\n\n');
 }
 
 /** Collect the path-ish arguments so a permission rule has something to match. */

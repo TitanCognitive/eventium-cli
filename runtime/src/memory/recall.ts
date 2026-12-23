@@ -429,6 +429,23 @@ export function groundingBlock(outcome: GroundingOutcome): string | null {
 }
 
 /**
+ * The recalled facts as the turn request's `untrusted_context`, or
+ * `undefined` when nothing was recalled.
+ *
+ * Each text is the fact exactly as {@link groundingBlock} writes it, tag
+ * rewrite included. The server removes each one from the request before it
+ * decides what the person asked for, so the inline copy of a planted phrase
+ * does not count as the person asking for it, and that only works on an
+ * exact match.
+ */
+export function untrustedContextFor(
+  outcome: GroundingOutcome,
+): { kind: 'memory'; text: string }[] | undefined {
+  if (outcome.state !== 'grounded' || outcome.facts.length === 0) return undefined;
+  return outcome.facts.map((fact) => ({ kind: 'memory' as const, text: quoteMemoryFact(fact) }));
+}
+
+/**
  * One recalled fact, made safe to place inside the memory block.
  *
  * Memory is written by people and by earlier runs, so a stored entry can

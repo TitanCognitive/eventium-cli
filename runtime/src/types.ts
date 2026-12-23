@@ -97,6 +97,20 @@ export interface TurnRequest {
   workspaceId?: string;
   idempotencyKey?: string;
   client: ClientIdentity;
+  /**
+   * The recalled memory texts placed in the request, sent again as a field so
+   * the server can check the final answer against them. Each `text` is
+   * exactly as it appears in the inline memory block, so the server can tell
+   * the inline copy apart from what the person asked. Omitted when nothing
+   * was recalled.
+   */
+  untrusted_context?: readonly UntrustedContextEntry[];
+}
+
+/** One entry of {@link TurnRequest.untrusted_context}. Only `memory` exists so far. */
+export interface UntrustedContextEntry {
+  readonly kind: 'memory';
+  readonly text: string;
 }
 
 export type StopReason = 'end_turn' | 'tool_use' | 'max_tokens' | 'stop_sequence';
@@ -211,8 +225,17 @@ export interface ModelTransport {
  * How dangerous a tool call is. Drives the permission tier, not the tool's
  * identity — `shell` reading `git status` is still `exec`, because the runtime
  * cannot prove what an arbitrary command does.
+ *
+ * `memory_write` is the tier above `write`, for a tool that writes the shared,
+ * durable project memory (Atlas). A memory entry is read back into later turns
+ * and other people's sessions, so text that reaches it unread is how a planted
+ * instruction becomes policy. So this tier ALWAYS asks, in every mode
+ * except `deny` (which denies it), an allow rule cannot grant it, and an answer
+ * is NEVER remembered: each write is read by a person, in full. It is a class
+ * rather than a list of names, so a new memory-writing tool inherits it (security
+ * review, 2026-12-23).
  */
-export type ToolRisk = 'read' | 'write' | 'exec' | 'network';
+export type ToolRisk = 'read' | 'write' | 'exec' | 'network' | 'memory_write';
 
 export interface ToolResult {
   /** Text handed back to the model. */
@@ -259,7 +282,10 @@ export type PermissionMode =
   | 'strict'
   /** Reads are free; writes inside the workspace ask once per tool+target class. */
   | 'standard'
-  /** Reads and workspace writes are free; exec and network still ask. */
+  /**
+   * Reads and workspace writes are free; exec and network still ask, and so
+   * does every `memory_write`, which asks in every mode but `deny`.
+   */
   | 'trusted'
   /** Never ask; deny everything gated. Used for unattended runs. */
   | 'deny';
@@ -275,6 +301,13 @@ export interface PermissionRequest {
   paths?: string[];
   /** The command line, for `exec` calls. */
   command?: string;
+  /**
+   * For a `memory_write`, exactly what would be stored, in full: the text
+   * verbatim, then any other field (payload, index phrasings) as JSON. A prompt
+   * shows this rather than a summary, because approving a memory write means
+   * reading what it writes. `description` stays short and may be truncated.
+   */
+  content?: string;
   input: Record<string, unknown>;
 }
 

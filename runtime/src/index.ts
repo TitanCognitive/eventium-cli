@@ -78,6 +78,7 @@ export {
 export {
   PermissionEngine,
   globToRegExp as permissionGlobToRegExp,
+  isAlwaysAskRisk,
   rememberKey,
   type PermissionEngineOptions,
   type PermissionRule,
@@ -189,6 +190,7 @@ export {
 
 export {
   INGEST_SKIP_REASONS,
+  closedTemplateViolation,
   describeOutcome,
   ingestOutcome,
   isMeaningfulOutcome,
@@ -196,6 +198,7 @@ export {
   type IngestOptions,
   type IngestResult,
   type IngestSkipReason,
+  type StoreArgs,
   type StoreInvoker,
 } from './memory/ingest.js';
 

@@ -35,6 +35,7 @@ const RISK_LABEL: Record<ToolRisk, string> = {
   write: 'write',
   exec: 'run',
   network: 'network',
+  memory_write: 'memory',
 };
 
 export class Renderer {

@@ -212,6 +212,7 @@ export async function createRuntime(options: CreateRuntimeOptions): Promise<Runt
     // The VS Code extension shipped exactly that: memory on by default, no
     // memory tool registered anywhere in the package.
     memoryAvailable: options.memoryAvailable === true && tools.has('memory_recall'),
+    subtasksAvailable: options.subtasks === true,
     ...(projectInstructions === null ? {} : { projectInstructions }),
     ...(options.recalledMemory === undefined ? {} : { memory: options.recalledMemory }),
     ...(options.gitBranch === undefined ? {} : { gitBranch: options.gitBranch }),
@@ -233,6 +234,10 @@ export async function createRuntime(options: CreateRuntimeOptions): Promise<Runt
         model: options.model,
         client: options.client,
         systemPrompt,
+        // The parent loop's grounding for the turn in progress. `loop` is
+        // declared below; this runs only when the tool is called, by which
+        // time it exists.
+        grounding: () => loop.groundingState,
       }),
     );
   }

@@ -802,6 +802,9 @@ function toWire(request: TurnRequest): Record<string, unknown> {
   if (request.system !== undefined) wire.system = request.system;
   if (request.tool_choice !== undefined) wire.tool_choice = request.tool_choice;
   if (request.max_output_tokens !== undefined) wire.max_output_tokens = request.max_output_tokens;
+  if (request.untrusted_context !== undefined && request.untrusted_context.length > 0) {
+    wire.untrusted_context = request.untrusted_context;
+  }
   return wire;
 }
 

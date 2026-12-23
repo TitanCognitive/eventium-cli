@@ -105,7 +105,7 @@ const COMMANDS: Record<string, CommandHelp> = {
     flags: [
       ['--quiet', 'Suppress tool activity; print only the final answer.'],
       ['--json', 'Emit the result as JSON, including the session id and usage.'],
-      ['--permission-mode <mode>', 'Use trusted to permit workspace writes without prompting.'],
+      ['--permission-mode <mode>', 'Use trusted to permit workspace writes without prompting. Writes to project memory still ask.'],
       ['--max-steps <n>', 'Stop after this many model calls. Default: 40. One request can take several, one per tool round, and each is metered.'],
       ['--remote', 'Run the task on Apex rather than locally. Requires a plan with apex_workspace.'],
       ['--project <id-or-name>', 'With --remote: the existing project to run in (resolved by id or name).'],

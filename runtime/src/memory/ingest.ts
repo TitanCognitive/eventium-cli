@@ -54,7 +54,7 @@
  */
 
 /** Tool risks that count as a change worth remembering. */
-const MEANINGFUL_RISKS: ReadonlySet<string> = new Set(['write', 'exec', 'network']);
+const MEANINGFUL_RISKS: ReadonlySet<string> = new Set(['write', 'exec', 'network', 'memory_write']);
 
 export interface ExecutionOutcome {
   /** Tool name → how many times it ran and was ALLOWED. Names only. */
@@ -76,7 +76,8 @@ export type IngestSkipReason =
   | 'run_not_completed'
   | 'nothing_meaningful_changed'
   | 'permission_denied'
-  | 'store_failed';
+  | 'store_failed'
+  | 'template_rejected';
 
 export const INGEST_SKIP_REASONS: Readonly<Record<IngestSkipReason, string>> = {
   memory_disabled: 'project memory is turned off for this workspace',
@@ -86,7 +87,66 @@ export const INGEST_SKIP_REASONS: Readonly<Record<IngestSkipReason, string>> = {
   nothing_meaningful_changed: 'nothing was changed, so there is nothing durable to record',
   permission_denied: 'storing project memory was not permitted',
   store_failed: 'the store attempt failed',
+  template_rejected: 'the run record had a field outside its fixed template, so nothing was stored',
 };
+
+/**
+ * The closed template, ENFORCED rather than merely followed.
+ *
+ * This automatic write is allowed to stay automatic (no always-ask prompt)
+ * only because the runtime builds it from tool names and integers, never from
+ * the model's or a file's text (security review, 2026-12-23, condition 4). A
+ * guarantee that rests on nobody adding a field is one edit from false, so the
+ * outcome is checked against the template before anything is built: an
+ * unknown field, a tool name that is not an identifier, a risk outside the
+ * known tiers, a count that is not a non-negative integer, or an end reason
+ * outside the closed set REJECTS the record. The reason never repeats the
+ * offending value, which may itself be the free text being kept out.
+ */
+const OUTCOME_FIELDS: ReadonlySet<string> = new Set(['toolsUsed', 'risks', 'denied', 'failed', 'turns', 'endReason']);
+const END_REASONS: ReadonlySet<string> = new Set(['complete', 'cancelled', 'error', 'max_steps']);
+const KNOWN_RISKS: ReadonlySet<string> = new Set(['read', 'write', 'exec', 'network', 'memory_write']);
+const TOOL_NAME = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
+
+function isCount(value: unknown): boolean {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** Why this outcome is outside the closed template, or `null` when it is inside it. */
+export function closedTemplateViolation(
+  outcome: ExecutionOutcome,
+  registeredTools: ReadonlySet<string>,
+): string | null {
+  // Fail closed for a caller the type system does not reach (plain JS, a cast):
+  // with no registry, no tool name can be shown to be registered.
+  if (typeof (registeredTools as { has?: unknown } | undefined)?.has !== 'function') {
+    return 'no tool registry was given, so no tool name can be checked';
+  }
+  const record = outcome as unknown as Record<string, unknown>;
+  if (!isPlainRecord(record)) return 'the outcome is not a record';
+  for (const field of Object.keys(record)) {
+    if (!OUTCOME_FIELDS.has(field)) return 'the outcome has a field outside the template';
+  }
+  if (!END_REASONS.has(String(record.endReason))) return 'the end reason is outside the closed set';
+  for (const field of ['denied', 'failed', 'turns']) {
+    if (!isCount(record[field])) return `${field} is not a non-negative integer`;
+  }
+  if (!isPlainRecord(record.toolsUsed) || !isPlainRecord(record.risks)) return 'a tool table is not a record';
+  const known = (name: string) => TOOL_NAME.test(name) && registeredTools.has(name);
+  for (const [name, count] of Object.entries(record.toolsUsed)) {
+    if (!known(name)) return 'a tool name is not a registered tool';
+    if (!isCount(count)) return 'a tool count is not a non-negative integer';
+  }
+  for (const [name, risk] of Object.entries(record.risks)) {
+    if (!known(name)) return 'a tool name is not a registered tool';
+    if (typeof risk !== 'string' || !KNOWN_RISKS.has(risk)) return 'a risk is outside the known tiers';
+  }
+  return null;
+}
 
 export type IngestResult =
   | { readonly state: 'ingested'; readonly fact: string }
@@ -133,9 +193,18 @@ export function describeOutcome(outcome: ExecutionOutcome): string {
   return parts.join(' ');
 }
 
-export type StoreInvoker = (input: {
-  readonly content: string;
-}) => Promise<{ readonly text: string; readonly isError?: boolean }>;
+/**
+ * The arguments of the one store this module makes. ONE frozen object is built
+ * and handed both to {@link IngestOptions.authorize} (so the prompt shows it) and
+ * to {@link IngestOptions.invoke} (so it is what is stored): the approval means
+ * something only if the bytes shown are the bytes stored. `text` is the field
+ * the server's memory_store requires.
+ */
+export interface StoreArgs {
+  readonly text: string;
+}
+
+export type StoreInvoker = (args: StoreArgs) => Promise<{ readonly text: string; readonly isError?: boolean }>;
 
 export interface IngestOptions {
   readonly memoryRequested: boolean;
@@ -151,8 +220,16 @@ export interface IngestOptions {
    * through the engine, a `deny` mode refuses it and a remembered decision
    * means it asks once rather than every run.
    */
-  readonly authorize: (fact: string) => Promise<boolean>;
+  readonly authorize: (args: StoreArgs) => Promise<boolean>;
   readonly invoke: StoreInvoker;
+  /**
+   * The names of the tools this session actually has. Every tool name in the
+   * outcome must be one of them, not merely identifier-shaped, so the template
+   * stays closed even if what gets registered ever widens. REQUIRED, so a caller
+   * cannot skip the check by leaving it out; a missing registry rejects every
+   * name (security review, 2026-12-23: fail closed).
+   */
+  readonly registeredTools: ReadonlySet<string>;
 }
 
 function blank(value: string | undefined): boolean {
@@ -182,6 +259,10 @@ export async function ingestOutcome(options: IngestOptions): Promise<IngestResul
     return skip('no_scope_configured');
   }
 
+  // Before anything reads the outcome: a record outside the template is never
+  // turned into text, so it can neither be stored nor shown in a prompt.
+  if (closedTemplateViolation(options.outcome, options.registeredTools) !== null) return skip('template_rejected');
+
   // Meaningfulness BEFORE availability and before authorization, so a turn
   // that changed nothing neither prompts anybody nor reports a server fault.
   if (!isMeaningfulOutcome(options.outcome)) {
@@ -199,11 +280,12 @@ export async function ingestOutcome(options: IngestOptions): Promise<IngestResul
   // The fact is built BEFORE authorization so the prompt can show exactly
   // what would be written. Asking to "store project memory" without showing
   // the text would be asking someone to approve something they cannot see.
-  if (!(await options.authorize(fact))) return skip('permission_denied');
+  const args: StoreArgs = Object.freeze({ text: fact });
+  if (!(await options.authorize(args))) return skip('permission_denied');
 
   let response: { text: string; isError?: boolean };
   try {
-    response = await options.invoke({ content: fact });
+    response = await options.invoke(args);
   } catch {
     // The error text is deliberately NOT carried into the result. It can
     // contain the server's echo of the request, and this path exists to

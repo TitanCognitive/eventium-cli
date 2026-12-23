@@ -178,16 +178,18 @@ export const MEMORY_MCP_URL = 'https://mcp.eventium.ai/mcp';
  * wrong default. A tool not named here keeps `wrapMcpTool`'s `network`
  * classification and asks.
  */
-const MEMORY_RISK: Readonly<Record<string, ToolRisk>> = {
+export const MEMORY_RISK: Readonly<Record<string, ToolRisk>> = {
   memory_recall: 'read',
   memory_recent: 'read',
-  memory_store: 'write',
-  memory_consolidate: 'write',
+  // The three WRITES are `memory_write`, the always-ask tier (types.ts): each one
+  // is read in full by a person before it is stored, in every mode but `deny`.
+  memory_store: 'memory_write',
+  memory_consolidate: 'memory_write',
   // ADDED 2026-12-08: the server's FIFTH memory tool. This map filters which
   // discovered tools are registered as memory tools (below), so its absence was
-  // silently dropping memory_persist from the agent. 'write' — it forces a
+  // silently dropping memory_persist from the agent. A write — it forces a
   // durable save (atlas.memory.write + atlas.rule.write); no arguments.
-  memory_persist: 'write',
+  memory_persist: 'memory_write',
 };
 
 /** Tools this client will register, if the server offers them. */
