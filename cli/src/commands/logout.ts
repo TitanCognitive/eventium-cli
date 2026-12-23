@@ -85,9 +85,13 @@ import type { StoredCredential } from '../credentials.js';
 
 export async function runLogout(context: Context, args: ParsedArgs): Promise<number> {
   const { style, glyphs, write } = context;
-  const wantsRevoke = flagBoolean(args, 'revoke') === true;
-
   const existing = await context.credential();
+  // An ACCOUNT sign-in token is revoked on the server by default. Since
+  // 2026-12-23 it can run the agent, so leaving it live after "signed out"
+  // would leave an execution credential behind (the security review). An API key
+  // is still only forgotten locally unless --revoke is given: a key is managed
+  // in the Developer Portal and may be in use elsewhere.
+  const wantsRevoke = flagBoolean(args, 'revoke') === true || Boolean(existing?.accessToken);
 
   if (wantsRevoke) {
     const code = await revokeOwnCredential(context, existing);

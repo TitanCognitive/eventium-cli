@@ -19,6 +19,8 @@ import {
   resolveDefaultModel,
   saveBaseline,
   type MultiFilePatch,
+  accountDefaultScope,
+  resolveExecutionCredential,
 } from '@eventium/agent-runtime';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -71,6 +73,9 @@ export interface BuildOptions {
 }
 
 export async function buildRuntime(context: Context, options: BuildOptions): Promise<Runtime> {
+  // Before the transport and the memory lane read it: with no workspace or
+  // project configured, bind Atlas to the ACCOUNT's own selected scope.
+  if (options.transport === undefined) await applyAccountScopeDefault(context);
   const transport = options.transport ?? (await defaultTransport(context));
 
   // A prompter only where someone can actually answer.
@@ -189,6 +194,40 @@ export async function buildRuntime(context: Context, options: BuildOptions): Pro
     memoryAvailable: memory.tools.length > 0,
     ...(gitBranch === null ? {} : { gitBranch }),
   });
+}
+
+/**
+ * Bind Atlas to the account's own selected scope when none is configured.
+ *
+ * Measured on production, 2026-12-23: with nothing configured, every turn
+ * skipped Atlas recall AND writeback ("no workspace or project is
+ * configured"), so nothing a developer did reached Atlas. The server already
+ * names the account's selected scope in `/api/me/capabilities` for the same
+ * credential, so this uses that, says so, and changes nothing when the
+ * developer set a scope explicitly. Failure is silent here because the run
+ * then reports memory as unavailable in its own words.
+ */
+async function applyAccountScopeDefault(context: Context): Promise<void> {
+  if (context.config.projectId !== undefined || context.config.workspaceId !== undefined) return;
+  const resolved = resolveExecutionCredential({
+    environmentKey: process.env.EVENTIUM_API_KEY,
+    stored: await context.credential(),
+  });
+  if (resolved.kind !== 'environment' && resolved.kind !== 'api-key' && resolved.kind !== 'account') return;
+  const scope = await accountDefaultScope({
+    baseUrl: context.endpoint.baseUrl,
+    credential: resolved.value,
+    userAgent: `eventium-cli/${BUILD_ID}`,
+  });
+  if (!scope) return;
+  if (scope.projectId) context.config.projectId = scope.projectId;
+  if (scope.workspaceId) context.config.workspaceId = scope.workspaceId;
+  process.stderr.write(
+    `${context.style.dim(
+      `Atlas memory: using your account's selected ${scope.projectId ? `project ${scope.projectId}` : `workspace ${scope.workspaceId}`}` +
+        ' (set another with ‘eventium config set projectId <id>’).',
+    )}\n`,
+  );
 }
 
 async function defaultTransport(context: Context): Promise<ModelTransport> {

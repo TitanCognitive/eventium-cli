@@ -120,6 +120,16 @@ const DEFAULT_MAX_STEPS = 40;
  */
 export const PLACEHOLDER_TITLE = 'Untitled session';
 
+/** Memory tools that WRITE. A failed call to one means something the user may believe was saved was not. */
+const MEMORY_WRITE_TOOLS: ReadonlySet<string> = new Set(['memory_store', 'memory_consolidate', 'memory_persist']);
+
+/**
+ * Ingestion skips that mean "we tried, or should have, and it did not happen". The others
+ * (memory off, no scope, nothing meaningful changed, run not completed) are normal and would
+ * be noise on every read-only turn.
+ */
+const INGEST_FAILURES_TO_REPORT: ReadonlySet<string> = new Set(['store_failed', 'permission_denied', 'memory_unavailable']);
+
 export class AgentLoop {
   private readonly options: AgentLoopOptions;
   private messages: AgentMessage[] = [];
@@ -166,7 +176,9 @@ export class AgentLoop {
     risks: Record<string, string>;
     denied: number;
     failed: number;
-  } = { used: {}, risks: {}, denied: 0, failed: 0 };
+    /** Memory WRITES the model attempted that did not succeed (failed or denied). */
+    memoryWritesNotSaved: number;
+  } = { used: {}, risks: {}, denied: 0, failed: 0, memoryWritesNotSaved: 0 };
 
   /** This turn's groundedness, for a caller that wants to render it. */
   get groundingState(): GroundingOutcome {
@@ -220,7 +232,7 @@ export class AgentLoop {
             // showing the sentence would be asking someone to approve
             // something they cannot see.
             description: `record this run in project memory: ${fact}`,
-            input: { content: fact },
+            input: { text: fact },
           },
           signal,
         );
@@ -240,7 +252,12 @@ export class AgentLoop {
           // "(task: ...)" label leaked a planted API key verbatim into the
           // shared store and the leak test caught it — that is the arm
           // protecting this line.
-          { content: input.content },
+          // `text`, the field the server's memory_store REQUIRES (measured from
+          // production tools/list, 2026-12-23: required ["text"], no `content`).
+          // This line sent `content` until then, so every automatic ingestion
+          // failed validation, and the only trace was `store_failed` in the
+          // audit file while the panel and terminal said nothing.
+          { text: input.content },
           {
             workspaceRoot: this.options.workspaceRoot,
             signal,
@@ -409,7 +426,7 @@ export class AgentLoop {
       // Reset per RUN, not per session: an ingested outcome describes one
       // authorized execution, and carrying a previous run's counts forward
       // would attribute work to a run that did not do it.
-      this.runTally = { used: {}, risks: {}, denied: 0, failed: 0 };
+      this.runTally = { used: {}, risks: {}, denied: 0, failed: 0, memoryWritesNotSaved: 0 };
 
       this.grounding = await this.recallForTurn(runOptions.instruction, signal);
       const memoryBlock = groundingBlock(this.grounding);
@@ -677,6 +694,23 @@ export class AgentLoop {
             level: 'info',
             message: `Recorded this run in project memory: ${ingest.fact}`,
           };
+        } else if (INGEST_FAILURES_TO_REPORT.has(ingest.reason)) {
+          yield {
+            type: 'notice',
+            level: 'warn',
+            message: `This run was NOT recorded in project memory: ${ingest.detail}.`,
+          };
+        }
+        if (this.runTally.memoryWritesNotSaved > 0) {
+          // Deterministic, and independent of what the model wrote: the model
+          // can say "I stored it" after the tool refused, and did, on production.
+          yield {
+            type: 'notice',
+            level: 'warn',
+            message:
+              `${this.runTally.memoryWritesNotSaved} project-memory write(s) in this run did not succeed, ` +
+              'so anything the assistant said it saved to project memory was NOT stored.',
+          };
         }
 
         yield { type: 'session_end', sessionId: this.meta.id, reason: endReason };
@@ -713,6 +747,7 @@ export class AgentLoop {
         tool: tool.name,
         issues: issues.map((issue) => `${issue.path} ${issue.message}`),
       });
+      if (MEMORY_WRITE_TOOLS.has(tool.name)) this.runTally.memoryWritesNotSaved += 1;
       return;
     }
 
@@ -746,6 +781,7 @@ export class AgentLoop {
       // record — the count alone is what makes the record honest about the run
       // without describing what someone declined to allow.
       this.runTally.denied += 1;
+      if (MEMORY_WRITE_TOOLS.has(call.name)) this.runTally.memoryWritesNotSaved += 1;
       results.push(
         errorResult(
           call.id,
@@ -789,7 +825,10 @@ export class AgentLoop {
       for (const event of progressEvents) yield event;
 
       const durationMs = Date.now() - startedAt;
-      if (result.isError === true) this.runTally.failed += 1;
+      if (result.isError === true) {
+        this.runTally.failed += 1;
+        if (MEMORY_WRITE_TOOLS.has(tool.name)) this.runTally.memoryWritesNotSaved += 1;
+      }
       results.push({
         type: 'tool_result',
         tool_use_id: call.id,
@@ -822,6 +861,7 @@ export class AgentLoop {
       for (const event of progressEvents) yield event;
       const durationMs = Date.now() - startedAt;
       this.runTally.failed += 1;
+      if (MEMORY_WRITE_TOOLS.has(tool.name)) this.runTally.memoryWritesNotSaved += 1;
 
       if (signal.aborted || error instanceof CancelledError) {
         results.push(errorResult(call.id, 'The user cancelled this tool call.'));

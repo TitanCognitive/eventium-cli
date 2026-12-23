@@ -24,6 +24,9 @@
  */
 
 export * from './types.js';
+export * from './oauth.js';
+export * from './execution-credential.js';
+export * from './account-scope.js';
 
 export {
   ATLAS_ENTITLEMENT_UNSPECIFIED,

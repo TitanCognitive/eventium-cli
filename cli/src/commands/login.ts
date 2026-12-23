@@ -14,9 +14,11 @@
  * So one command collects both, and says plainly which one each step is for.
  */
 
+import { accountExecutionEnabled } from '@eventium/agent-runtime';
+
 import {
   CLIENT_ID,
-  DEFAULT_SCOPES,
+  signInScopes,
   buildAuthorizeUrl,
   createPkce,
   discover,
@@ -42,6 +44,32 @@ const LOGIN_TIMEOUT_MS = 300_000;
 
 /** The gateway route a readiness probe can ask for without side effects. */
 const MODELS_PATH = '/api/dev/agent/models';
+
+/**
+ * The one line to show for a refusal, read from whichever shape the gateway used.
+ *
+ * The entitlement gate answered with a flat string, `{"error": "Atlas access
+ * required", ...}`. The API's entitlement-envelope fix moves it to the
+ * standard envelope, `{"error": {"code": "ATLAS_ENTITLEMENT_REQUIRED", "message":
+ * ...}}`. Reading only the string form would print the first 200 characters of
+ * raw JSON where the reason belongs, so both are read: a string, then the
+ * envelope's `message`, then its `code`, and only then the raw body.
+ */
+export function refusalMessage(body: string): string {
+  try {
+    const parsed = JSON.parse(body) as { error?: unknown };
+    const error = parsed?.error;
+    if (typeof error === 'string' && error.trim() !== '') return error.trim();
+    if (error !== null && typeof error === 'object') {
+      const { message, code } = error as { message?: unknown; code?: unknown };
+      if (typeof message === 'string' && message.trim() !== '') return message.trim();
+      if (typeof code === 'string' && code.trim() !== '') return code.trim();
+    }
+  } catch {
+    /* a non-JSON body is used as-is */
+  }
+  return body.slice(0, 200);
+}
 
 /**
  * Ask whether this credential can execute, with the reasons `doctor` uses.
@@ -73,13 +101,7 @@ async function probeExecution(
   if (response.ok) return { ok: true, summary: 'ready' };
 
   const body = await response.text().catch(() => '');
-  let message = body.slice(0, 200);
-  try {
-    const parsed = JSON.parse(body) as { error?: unknown };
-    if (typeof parsed.error === 'string') message = parsed.error;
-  } catch {
-    /* a non-JSON body is used as-is */
-  }
+  const message = refusalMessage(body);
 
   const requestId = response.headers.get('x-request-id');
   const { note } = noteForGatewayRefusal({ message }, response.status, body);
@@ -123,7 +145,7 @@ export async function runLogin(context: Context, args: ParsedArgs): Promise<numb
 
   // --- memory access, via the browser -------------------------------------
 
-  const scopes = (flagString(args, 'scope') ?? DEFAULT_SCOPES.join(' ')).split(/\s+/).filter(Boolean);
+  const scopes = (flagString(args, 'scope') ?? signInScopes().join(' ')).split(/\s+/).filter(Boolean);
   const useBrowser = flagBoolean(args, 'browser') !== false;
 
   let accessToken: string | undefined;
@@ -302,7 +324,14 @@ export async function runLogin(context: Context, args: ParsedArgs): Promise<numb
   // So this asks rather than implies. A refusal learned at sign-in, with
   // its reason, is a different experience from the same refusal discovered
   // on a first real task.
-  await reportExecutionReadiness(context, apiKey);
+  // The sign-in itself can execute: it is an alternative to a key, not a
+  // step before one (product decision, 2026-12-23).
+  await reportExecutionReadiness(
+    context,
+    apiKey ?? (accountExecutionEnabled() ? accessToken : undefined),
+    apiKey ? 'key' : 'account',
+    Boolean(accessToken),
+  );
   if (accessToken) await reportMemoryAccess(context, accessToken);
   return 0;
 }
@@ -367,14 +396,23 @@ export async function reportMemoryAccess(context: Context, token: string): Promi
  * account of these refusals would drift from the first, and this is exactly
  * the surface where a stale explanation does the most damage.
  */
-async function reportExecutionReadiness(context: Context, apiKey?: string): Promise<void> {
+async function reportExecutionReadiness(
+  context: Context,
+  apiKey?: string,
+  kind: 'key' | 'account' = 'key',
+  signedInWithAccount = false,
+): Promise<void> {
   const { style, glyphs, write } = context;
 
   if (!apiKey) {
     write(
       style.dim(
-        '  Memory access is signed in. EXECUTION needs a developer API key, which was not stored,\n' +
-          '  so ‘eventium exec’ will refuse until you add one.\n',
+        (signedInWithAccount
+          ? '  Signed in with your Eventium account for Atlas memory. Running the agent with an\n' +
+            '  account sign-in is not enabled yet, so add a developer API key to run it:\n' +
+            '  ‘eventium login --api-key <key>’.\n'
+          : '  No credential that can run the agent was stored. Run ‘eventium login’ again, or\n' +
+            '  ‘eventium login --api-key <key>’ to use a developer API key instead.\n'),
       ),
     );
     return;
@@ -384,7 +422,10 @@ async function reportExecutionReadiness(context: Context, apiKey?: string): Prom
   const verdict = await probeExecution(context, apiKey);
 
   if (verdict.ok) {
-    write(`  ${style.ok(glyphs.check)} Execution is available.\n`);
+    write(
+      `  ${style.ok(glyphs.check)} Execution is available` +
+        (kind === 'account' ? ' with your Eventium account sign-in — no API key needed.\n' : ' with the stored API key.\n'),
+    );
     return;
   }
 

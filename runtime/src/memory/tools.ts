@@ -140,8 +140,15 @@ export function memoryCredential(opts: {
 }): { token: string; kind: CredentialKind } | null {
   const apiKey = opts.apiKey?.trim();
   if (apiKey) return { token: apiKey, kind: 'api-key' };
+  // An ACCOUNT sign-in token is presented on the DEVELOPER lane (X-Api-Key),
+  // like a key (2026-12-23). It is minted by the API's own authorization server
+  // into the same credential table as an API key, and the product lane refuses
+  // it as a Bearer (401, MEMORY_LANE_NOTE). So the developer lane is the only
+  // one it can work on. UNVERIFIED on production until an owner-interactive
+  // sign-in produces one: the Bearer lane is known to fail, so this cannot make
+  // memory worse, and it is the lane the same token uses for execution.
   const memoryToken = opts.memoryToken?.trim();
-  if (memoryToken) return { token: memoryToken, kind: 'oauth-token' };
+  if (memoryToken) return { token: memoryToken, kind: 'api-key' };
   return null;
 }
 

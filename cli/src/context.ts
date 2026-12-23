@@ -15,6 +15,7 @@ import {
   resolveBaseUrl,
   type PermissionMode,
   type ResolvedEndpoint,
+  resolveExecutionCredential,
 } from '@eventium/agent-runtime';
 
 import { CredentialStore, type StoredCredential } from './credentials.js';
@@ -149,21 +150,44 @@ export async function createContext(options: ContextOptions = {}): Promise<Conte
 }
 
 /**
- * The API key for the resolved origin, or a refusal explaining how to get one.
+ * The credential that runs the agent for the resolved origin, or a refusal
+ * that says truthfully why there is none.
  *
- * `EVENTIUM_API_KEY` is honoured, because CI has no keychain — but only when
- * it is not being sent somewhere other than production, which would be the
- * credentialed-origin mistake in a different coat.
+ * Named for history: it now returns an API key OR the account sign-in's token
+ * (see `resolveExecutionCredential`). Before 2026-12-23 a developer who had
+ * signed in through the browser was told "Not signed in" here unless they had
+ * ALSO stored a key: authenticated, and reported as not authenticated.
+ *
+ * `EVENTIUM_API_KEY` is honoured, because CI has no keychain.
  */
 export async function requireApiKey(context: Context): Promise<string> {
-  const fromEnvironment = process.env.EVENTIUM_API_KEY?.trim();
-  if (fromEnvironment) return fromEnvironment;
-
-  const stored = await context.credential();
-  if (stored?.apiKey) return stored.apiKey;
-
+  const resolved = resolveExecutionCredential({
+    environmentKey: process.env.EVENTIUM_API_KEY,
+    stored: await context.credential(),
+  });
+  if (resolved.kind === 'environment' || resolved.kind === 'api-key' || resolved.kind === 'account') {
+    return resolved.value;
+  }
+  if (resolved.kind === 'account-execution-pending') {
+    // Signed in, so NOT "not signed in". Account-token execution is held
+    // until the gateway enforces execution scopes (the security sequencing).
+    throw new EventiumRuntimeError(
+      `You are signed in to ${context.endpoint.origin} with your Eventium account, but running the agent ` +
+        'with an account sign-in is not enabled yet. Use a developer API key for now: ' +
+        '‘eventium login --api-key <key>’ or EVENTIUM_API_KEY.',
+      { code: 'ACCOUNT_EXECUTION_NOT_ENABLED' },
+    );
+  }
+  if (resolved.kind === 'account-expired') {
+    throw new EventiumRuntimeError(
+      `Your Eventium sign-in for ${context.endpoint.origin} expired on ` +
+        `${new Date(resolved.expiresAt * 1000).toISOString().slice(0, 10)}. Run ‘eventium login’ to sign in again.`,
+      { code: 'SIGN_IN_EXPIRED' },
+    );
+  }
   throw new EventiumRuntimeError(
-    `Not signed in for ${context.endpoint.origin}. Run ‘eventium login’, or set EVENTIUM_API_KEY.`,
+    `Not signed in for ${context.endpoint.origin}. Run ‘eventium login’ to sign in with your Eventium account, ` +
+      'or set EVENTIUM_API_KEY.',
     { code: 'NOT_AUTHENTICATED' },
   );
 }

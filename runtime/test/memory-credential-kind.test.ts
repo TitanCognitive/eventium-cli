@@ -146,12 +146,13 @@ describe('memoryCredential chooses the developer lane first', () => {
     });
   });
 
-  it('falls back to the OAuth memory token only when no API key is held', () => {
-    // The fallback exists so a refusal still names a credential that was
-    // tried, not so the product lane is a co-equal choice — see the note.
+  it('presents an ACCOUNT sign-in token on the developer lane when no API key is held', () => {
+    // Since 2026-12-23 an account sign-in is an alternative to a key. Its token
+    // is an api_keys row, and the product lane refuses it as a Bearer (the
+    // note), so it goes in X-Api-Key like a key. Still second to a key.
     expect(memoryCredential({ memoryToken: 'tok_xyz' })).toEqual({
       token: 'tok_xyz',
-      kind: 'oauth-token',
+      kind: 'api-key',
     });
   });
 
@@ -168,7 +169,7 @@ describe('memoryCredential chooses the developer lane first', () => {
     expect(memoryCredential({ apiKey: '   ' })).toBeNull();
     expect(memoryCredential({ apiKey: '  ', memoryToken: 'tok_xyz' })).toEqual({
       token: 'tok_xyz',
-      kind: 'oauth-token',
+      kind: 'api-key',
     });
     expect(memoryCredential({ apiKey: '', memoryToken: '  ' })).toBeNull();
   });

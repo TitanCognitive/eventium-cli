@@ -352,9 +352,23 @@ describe('logout --revoke where the server has no revocation endpoint', () => {
     );
   });
 
-  it('without --revoke, clears locally and says the credential still works', async () => {
-    harness = await startServer(() => ({ status: 200 }));
+  it('revokes an ACCOUNT sign-in token even without --revoke, because it can execute', async () => {
+    // Since 2026-12-23 an account sign-in runs the agent. "Signed out" while that
+    // token stays live on the server would leave an execution credential behind.
+    harness = await startServer(() => ({ status: 200, body: { revoked: true } }));
     const { context, output, cleared } = contextFor(harness.baseUrl, WITH_ID);
+
+    expect(await runLogout(context, parseArgs(['logout']))).toBe(0);
+    expect(harness.requests).toHaveLength(1);
+    expect(cleared()).toBe(true);
+    expect(output()).not.toMatch(/still valid on the server/);
+  });
+
+  it('without --revoke, an API KEY is only forgotten locally, and says it still works', async () => {
+    // A key is managed in the Developer Portal and may be in use elsewhere, so
+    // logout does not destroy it server-side unless asked to.
+    harness = await startServer(() => ({ status: 200 }));
+    const { context, output, cleared } = contextFor(harness.baseUrl, { apiKey: 'ev_test_key_only' });
 
     expect(await runLogout(context, parseArgs(['logout']))).toBe(0);
     expect(harness.requests).toHaveLength(0);

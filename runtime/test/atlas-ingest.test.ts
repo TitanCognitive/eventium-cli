@@ -104,11 +104,18 @@ describe('🔴 the stored sentence cannot carry content', () => {
       const store: Tool = {
         name: 'memory_store',
         description: 'Store a fact.',
-        inputSchema: { type: 'object', properties: { content: { type: 'string' } } },
+        // THE LIVE SCHEMA (production tools/list, 2026-12-23): `text` is required
+        // and there is no `content`. This fake used to declare `content`, so it
+        // agreed with the client's mistake and the test passed while every real
+        // ingestion failed validation.
+        inputSchema: { type: 'object', required: ['text'], properties: { text: { type: 'string', minLength: 1 } } },
         risk: 'write',
         describe: () => 'store a fact',
         run: async (input) => {
-          stored.push(String(input.content));
+          if (typeof input.text !== 'string' || input.text === '') {
+            return { output: '1 validation error for memory_storeArguments: text Field required', isError: true };
+          }
+          stored.push(input.text);
           return { output: 'stored' };
         },
       };

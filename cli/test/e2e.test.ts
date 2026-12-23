@@ -135,6 +135,14 @@ async function startGateway(turns: readonly ScriptedTurn[]): Promise<string> {
       return;
     }
 
+    // The CLI asks the account's selected Atlas scope when none is configured
+    // (2026-12-23). This gateway's account has none, so the default stays out
+    // of the way and no scripted turn is consumed by the question.
+    if ((request.url ?? '').includes('/api/me/capabilities')) {
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify({ capabilities: {} }));
+      return;
+    }
     if ((request.url ?? '').includes('/models')) {
       response.writeHead(200, { 'Content-Type': 'application/json' });
       response.end(

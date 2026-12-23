@@ -17,6 +17,8 @@ import {
   isCredentialKindRefused,
   methodNotAllowed,
   routeNotServed,
+  accountSignInCoversExecution,
+  accountExecutionEnabled,
 } from '@eventium/agent-runtime';
 import { createHash } from 'node:crypto';
 import {
@@ -293,10 +295,24 @@ export function credentialCheck(
     // this line reported an unknown lifetime as unexpired. RFC 6749 §5.1
     // makes `expires_in` only RECOMMENDED, so the silent case is legitimate
     // and was indistinguishable here.
+    // Since 2026-12-23 an account sign-in can run the agent as well as reach
+    // memory. Whether THIS one asked for execution is read from its scopes;
+    // a sign-in made before then asked for memory only.
+    // Execution through a sign-in is HELD until the gateway enforces it, so
+    // a sign-in that covers execution still reads as memory-only until then.
+    const covers = accountExecutionEnabled() ? accountSignInCoversExecution(credential.scopes) : false;
+    const what =
+      covers === true
+        ? 'memory and execution'
+        : covers === false
+          ? (accountExecutionEnabled()
+            ? 'memory only; run ‘eventium login’ again to add execution'
+            : 'memory; running the agent needs an API key until account execution is enabled')
+          : 'scopes not recorded';
     parts.push(
       {
-        absent: 'browser token missing (memory)',
-        expired: 'browser token expired (memory)',
+        absent: `account sign-in token missing (${what})`,
+        expired: `account sign-in expired (${what})`,
         // WITH THE REMAINING LIFETIME, because "unexpired" is said once at
         // login and never again, and there is no refresh token to renew it.
         // Measured against the live metadata on 2026-12-02:
@@ -307,9 +323,9 @@ export function credentialCheck(
         // lapses learns it at the worst moment.
         valid:
           remaining === undefined
-            ? 'browser token unexpired (memory)'
-            : `browser token unexpired (memory), lapses ${describeLifetime(remaining)}`,
-        unstated: 'browser token present, expiry NEVER STATED (memory) — ' +
+            ? `account sign-in unexpired (${what})`
+            : `account sign-in unexpired (${what}), lapses ${describeLifetime(remaining)}`,
+        unstated: `account sign-in present, expiry NEVER STATED (${what}) — ` +
           'cannot tell whether it still works',
       }[tokenLifetime(credential)],
     );

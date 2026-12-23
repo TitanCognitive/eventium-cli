@@ -54,6 +54,18 @@ export function authorizationAdvice(code: string): string | null {
         'because this one needs a different credential KIND, or an account grant the key does\n' +
         'not carry — and a new sign-in mints the same kind again, so it will not change that.\n'
       );
+    case 'ACCOUNT_EXECUTION_NOT_ENABLED':
+      // Produced locally, by `context.ts`: the developer IS signed in with an
+      // account, and account-token execution is held until the gateway
+      // enforces execution scopes (2026-12-23). Never "not signed in".
+      return 'Your account sign-in still reaches Atlas memory. To run the agent now, add a developer API key from the Developer Portal.\n';
+    case 'SIGN_IN_EXPIRED':
+      // Produced locally, by `context.ts`, when the developer DID sign in and
+      // that sign-in has lapsed. Kept apart from NOT_AUTHENTICATED (2026-12-23):
+      // telling a signed-in developer they are "not signed in" sends them looking
+      // for a credential they already have. There is no refresh grant, so a new
+      // sign-in is the remedy, and an API key remains an alternative.
+      return 'Account sign-ins expire and are not renewed silently: sign in again, or use a developer API key instead.\n';
     case 'NOT_AUTHENTICATED':
       // Produced locally, by `context.ts`, when there is no credential for
       // this origin. Its message already names the remedy, so this adds the

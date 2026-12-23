@@ -50,7 +50,9 @@ afterEach(() => vi.unstubAllEnvs());
 describe('a credential that will lapse says so before it does', () => {
   it('reports the remaining lifetime, not merely that it is unexpired', () => {
     const check = credentialCheck(context, credential({ expiresAt: inSeconds(365 * 24 * 3600) }));
-    expect(check.detail).toMatch(/browser token unexpired/);
+    // Renamed 2026-12-23: the browser sign-in is an ACCOUNT sign-in that can also
+    // execute, so "browser token" undersold what it is.
+    expect(check.detail).toMatch(/account sign-in unexpired/);
     expect(check.detail).toMatch(/lapses in about 1\.0 years/);
   });
 
