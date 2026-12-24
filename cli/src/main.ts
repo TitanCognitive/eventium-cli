@@ -119,6 +119,22 @@ export async function main(argv: readonly string[]): Promise<number> {
     return 2;
   }
 
+  // A COST BOUND IS NOT GUESSED AT EITHER. `--max-steps` bounds how many
+  // paid model calls one command may make. Any finite number used to pass:
+  // `--max-steps=0` and `--max-steps=` ran no call and recorded "complete",
+  // `2.5` ran three, and `-1` (which parses as the flag with no value) or
+  // `lots` were dropped in silence, so the default of 40 applied: more than
+  // the developer asked for, which is the direction that costs money.
+  const declaredSteps = args.flags.get('max-steps');
+  if (declaredSteps !== undefined && !isStepCount(declaredSteps)) {
+    const given = typeof declaredSteps === 'string' ? `, not \u2018${declaredSteps}\u2019` : ', and none was given';
+    process.stderr.write(
+      `eventium: --max-steps expects a whole number of at least 1${given}.\n` +
+        '  Each step is one model call, so this bounds how many model calls one command can make.\n',
+    );
+    return 2;
+  }
+
   let context: Context;
   try {
     context = await createContext({ overrides: overridesFrom(args) });
@@ -191,10 +207,13 @@ export function overridesFrom(args: ParsedArgs): Record<string, unknown> {
   if (args.flags.get('diff') === true) overrides.showDiffs = true;
   if (args.flags.get('ascii') === true) overrides.ascii = true;
   const maxSteps = args.flags.get('max-steps');
-  if (typeof maxSteps === 'string' && Number.isFinite(Number(maxSteps))) {
-    overrides.maxSteps = Number(maxSteps);
-  }
+  if (isStepCount(maxSteps)) overrides.maxSteps = Number(maxSteps);
   return overrides;
+}
+
+/** A `--max-steps` value the CLI accepts: a whole number of at least one. */
+export function isStepCount(value: unknown): value is string {
+  return typeof value === 'string' && /^[1-9][0-9]*$/.test(value.trim());
 }
 
 /**

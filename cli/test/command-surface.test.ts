@@ -177,3 +177,33 @@ describe('a permission mode is never guessed at', () => {
     expect(result.output).toMatch(/unknown permission mode/i);
   });
 });
+
+describe('a step bound is never guessed at', () => {
+  // `--max-steps` bounds how many paid model calls one command may make.
+  // Before this, any finite number was passed through: `--max-steps=0` and
+  // `--max-steps=` (both Number 0) ran NO model call and recorded the session
+  // "complete", `2.5` ran three calls, and `-1` or `lots` were dropped in
+  // silence so the default of 40 applied, more than the developer asked for.
+  it.each([['--max-steps=0'], ['--max-steps='], ['--max-steps=2.5'], ['--max-steps=-1'], ['--max-steps=lots']])(
+    'refuses %s before doing anything',
+    (flag) => {
+      const result = run([flag, 'sessions']);
+      expect(result.code).toBe(2);
+      expect(result.output).toMatch(/--max-steps expects a whole number of at least 1/);
+    },
+  );
+
+  it('refuses the flag with its value missing, rather than using the default', () => {
+    // `--max-steps -1` parses as the flag with NO value, since `-1` looks like
+    // another flag. Dropping it silently meant 40 calls.
+    const result = run(['sessions', '--max-steps']);
+    expect(result.code).toBe(2);
+    expect(result.output).toMatch(/--max-steps expects a whole number of at least 1/);
+  });
+
+  it('accepts a whole number, so the refusal is not simply always on', () => {
+    const result = run(['--max-steps', '3', 'sessions']);
+    expect(result.code).not.toBe(2);
+    expect(result.output).not.toMatch(/--max-steps expects/);
+  });
+});

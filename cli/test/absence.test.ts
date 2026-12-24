@@ -338,7 +338,11 @@ describe('authorization advice', () => {
     expect(undescribed).toContain('added to the published contract');
 
     expect(session).toContain('signed-in browser session');
-    expect(session).toContain('no key may enumerate or');
+    // Creating is named since contract 2026-12-24.2 (POST /api/api-keys refuses
+    // every API-key caller); revoking keeps the own-key exception.
+    expect(session).toContain('cannot create');
+    expect(session).toContain('any key but its own');
+    expect(session).toContain('https://developer.eventium.ai/keys');
 
     expect(new Set([scope, classified, undescribed, session]).size).toBe(4);
   });

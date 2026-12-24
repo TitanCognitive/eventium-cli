@@ -19,6 +19,8 @@
  * patch silently failed to apply, and shipped in a commit whose message said
  * it was there. Nothing caught it because nothing asserted it.
  */
+import { EXTERNAL_ACCESS_PORTAL_URL } from './developer-access.js';
+
 export function authorizationAdvice(code: string): string | null {
   switch (code) {
     case 'AUTHENTICATION_REQUIRED':
@@ -117,10 +119,32 @@ export function authorizationAdvice(code: string): string | null {
         'If you believe this should be a developer operation, that is a product decision\n' +
         'rather than a documentation gap.\n'
       );
+    case 'SANDBOX_CREDENTIAL_NOT_ACCEPTED':
+      return (
+        // Every sandbox key shares one account, so the server accepts one only
+        // for reading its own capabilities: anything else it could read or
+        // write about that account would be every holder's.
+        'A sandbox key is accepted only for reading its own capabilities. Every sandbox key\n' +
+        'shares one account, so anything else it could read or write would be shared with\n' +
+        `every other holder. Create a developer key on the API Keys page: ${EXTERNAL_ACCESS_PORTAL_URL}\n`
+      );
+    case 'EXTERNAL_ACCESS_REQUIRES_SESSION':
+      return (
+        'Turning external (MCP) access on or off needs a signed-in session, not an API key.\n' +
+        `Change it on the API Keys page: ${EXTERNAL_ACCESS_PORTAL_URL}\n`
+      );
     case 'CREDENTIAL_MANAGEMENT_SESSION_ONLY':
       return (
-        'Credential management needs a signed-in browser session: no key may enumerate or\n' +
-        'revoke another. Manage your keys in the Developer Portal.\n'
+        // Contract 2026-12-24.2 made POST /api/api-keys session-only too, so the
+        // sentence names creating as well as listing and revoking. DELETE keeps
+        // one exception, a key revoking itself (the published classification:
+        // "X-Api-Key only on its own key"), hence "any key but its own".
+        // `eventium logout --revoke` is NOT that case: it revokes the sign-in
+        // token at the authorization server's revocation endpoint, and uses
+        // DELETE only as a fallback for deployments without one.
+        'Credential management needs a signed-in browser session: an API key cannot create\n' +
+        'keys, list them, or revoke any key but its own. Manage your keys on the API Keys\n' +
+        `page: ${EXTERNAL_ACCESS_PORTAL_URL}\n`
       );
     case 'IDEMPOTENCY_KEY_REUSED':
       return (
@@ -311,6 +335,16 @@ export function authorizationAdvice(code: string): string | null {
         'This is not about your API key and a new key will not change it \u2014 your\n' +
         'credential was accepted, and the refusal came afterwards. It needs to be\n' +
         'granted on the account.\n'
+      );
+    case 'PLAN_LIMITS_NOT_CONFIGURED':
+      return (
+        // Fail-closed, not unavailable: the platform refuses rather than
+        // serve an account it cannot meter. Saying "temporary" here is what
+        // invited the retry loop this case exists to end.
+        'Your account has no request allowance configured for this operation, so the\n' +
+        'platform refuses it rather than serve it unmetered. This is not an outage, and\n' +
+        'retrying will not change it. Your credential was accepted, so a new key will not\n' +
+        'help either. The allowance has to be configured on the account by Eventium.\n'
       );
     case 'ATLAS_ENTITLEMENT_UNSPECIFIED':
       return (

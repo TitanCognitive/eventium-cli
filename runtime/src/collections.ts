@@ -200,7 +200,7 @@ function fastApiDetail(detail: unknown): string {
 export async function refusalDetail(response: Response): Promise<string> {
   try {
     const body = (await response.json()) as {
-      error?: { code?: string; message?: string } | string;
+      error?: { code?: string; message?: string; capability?: unknown } | string;
       detail?: unknown;
       reason?: unknown;
     };
@@ -249,7 +249,37 @@ export async function refusalDetail(response: Response): Promise<string> {
     const message = body.error?.message;
     // The gateway's own framing wins when present: it names a code, which is
     // more specific than prose, and it is the surface that refused.
-    const fromGateway = [message, code ? `[${code}]` : undefined].filter(Boolean).join(' ');
+    // THE REFUSED CAPABILITY, which the capability gate puts inside `error`
+    // and this used to drop, so "not available for the selected scope" never
+    // said WHAT was not available.
+    //
+    // And one sentence for SUBSCRIPTION_REQUIRED, because its name invites
+    // the wrong remedy. The server chooses it by WHICH capability was refused
+    // (six of them: apex_workspace, multi_agent, the marketplace three,
+    // raw_tps_access), whatever the cause: a role, a deployment that is not
+    // ready, or the plan. The bare `/v1/` routes this runtime calls are
+    // guarded by apex_workspace. Worded without "entitlement", so
+    // `classifyRefusal` still reads it as an authorization refusal.
+    //
+    // CONDITIONAL ON A SERVER LIMITATION, not a permanent truth. The sentence
+    // exists because the server cannot yet tell the three causes apart under
+    // one code. If the service splits them into distinct codes, this sentence
+    // becomes wrong the other way, disclaiming an ambiguity that no longer
+    // exists. Key copy on the new codes then, and delete this.
+    const capability =
+      typeof body.error?.capability === 'string' && body.error.capability.trim() !== ''
+        ? body.error.capability.trim()
+        : undefined;
+    const fromGateway = [
+      message,
+      code ? `[${code}]` : undefined,
+      capability ? `(capability ${capability})` : undefined,
+      code === 'SUBSCRIPTION_REQUIRED'
+        ? '\u2014 returned alike for a role, a deployment that is not ready, or the plan, so it does not by itself mean a purchase is needed.'
+        : undefined,
+    ]
+      .filter(Boolean)
+      .join(' ');
     if (fromGateway !== '') return fromGateway;
     const fromApex = fastApiDetail(body.detail);
     if (fromApex !== '') return withReason(fromApex);

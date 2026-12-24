@@ -189,6 +189,25 @@ export interface RunOptions {
 const DEFAULT_MAX_STEPS = 40;
 
 /**
+ * The step bound the loop actually enforces: a whole number of at least one.
+ *
+ * Each step is one paid model call, so this is a cost bound. Callers pass what
+ * a developer typed or configured. Before this function, the loop ran
+ * `step < maxSteps` and detected the end with `step === maxSteps - 1`, so 2.5
+ * made THREE calls and the last check never matched (no "stopped" notice, the
+ * session recorded as complete), while 0 or -1 made none and also recorded
+ * "complete" for work that never started. Measured in loop.test.ts.
+ *
+ * A fraction rounds DOWN, so the loop never makes more calls than it was given.
+ * Below one becomes one, because a turn with no model call is not a turn. A
+ * non-number falls back to the default, as an absent value does.
+ */
+export function stepBound(value: number | undefined): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULT_MAX_STEPS;
+  return Math.max(1, Math.floor(value));
+}
+
+/**
  * The title a session carries before its first instruction is known.
  *
  * `createRuntime` creates the session up front so the audit file has a name
@@ -609,7 +628,7 @@ export class AgentLoop {
         ],
       });
 
-      const maxSteps = this.options.maxSteps ?? DEFAULT_MAX_STEPS;
+      const maxSteps = stepBound(this.options.maxSteps);
       let endReason: 'complete' | 'cancelled' | 'error' | 'max_steps' = 'complete';
       // True when the developer stopped a model response after it had begun
       // streaming, which is the case the platform charges in full.
@@ -845,7 +864,7 @@ export class AgentLoop {
             type: 'notice',
             level: 'warn',
             message:
-              `Stopped after ${this.options.maxSteps ?? DEFAULT_MAX_STEPS} turns without finishing. ` +
+              `Stopped after ${maxSteps} turns without finishing. ` +
               `Resume with \`eventium resume ${this.meta.id.slice(0, 8)}\` to continue from here.`,
           };
         }

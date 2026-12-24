@@ -485,6 +485,45 @@ describe('budgets and cancellation', () => {
     expect(notice).toBeDefined();
   });
 
+  // A step bound the caller did not validate. Measured before the fix: 2.5 ran
+  // THREE model calls and ended 'complete', with no resume notice, and 0 or
+  // -1 ran NONE and also ended 'complete', reporting finished work that never
+  // started. The bound is now a whole number of at least one: a fraction
+  // rounds DOWN, so the loop never makes more calls than it was given.
+  it.each([
+    [2.5, 2],
+    [0, 1],
+    [-1, 1],
+  ])('treats maxSteps %s as a bound of %s calls, and says it stopped', async (given, calls) => {
+    const turns = Array.from({ length: 10 }, (_, index) => ({
+      toolCalls: [{ id: `tu_${index}`, name: 'git_status', input: {} }],
+    }));
+    const transport = new ScriptedTransport({ turns });
+
+    const runtime = await createRuntime({
+      workspaceRoot: root,
+      transport,
+      model: 'm',
+      client,
+      permissionMode: 'trusted',
+      prompter: allowAll,
+      sessionRoot,
+      auditToFile: false,
+      maxSteps: given,
+    });
+
+    const events = await collect(runtime.loop.run({ instruction: 'loop forever' }));
+    await runtime.close();
+
+    expect(transport.consumedTurns).toBe(calls);
+    expect(events.at(-1)).toMatchObject({ type: 'session_end', reason: 'max_steps' });
+    const notice = events.find(
+      (event): event is Extract<AgentEvent, { type: 'notice' }> =>
+        event.type === 'notice' && event.message.includes('eventium resume'),
+    );
+    expect(notice?.message).toContain(`Stopped after ${calls} turns`);
+  });
+
   it('stops promptly when cancelled and records the session as cancelled', async () => {
     const transport = new ScriptedTransport({
       turns: [

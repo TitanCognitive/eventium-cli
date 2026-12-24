@@ -30,6 +30,7 @@ export * from './account-scope.js';
 
 export {
   ATLAS_ENTITLEMENT_UNSPECIFIED,
+  PLAN_LIMITS_NOT_CONFIGURED,
   CLIENT_SYNTHESISED_CODES,
   CancelledError,
   EventiumRuntimeError,

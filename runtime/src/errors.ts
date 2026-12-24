@@ -190,7 +190,21 @@ export type ErrorDialect = 'eventium.error.v1' | 'flat' | 'framework' | 'opaque'
  */
 export const ATLAS_ENTITLEMENT_UNSPECIFIED = 'ATLAS_ENTITLEMENT_UNSPECIFIED';
 
-export const CLIENT_SYNTHESISED_CODES: readonly string[] = [ATLAS_ENTITLEMENT_UNSPECIFIED];
+/**
+ * A second synthesised code, with the same justification: the server sends
+ * no code for it. `503 {"error": "Plan limits not configured", "plan": ...}`
+ * is a fail-closed REFUSAL. The account has no request allowance configured
+ * for the operation, and asking again cannot change that. Left to the status,
+ * 503 inferred retryable. Measured against the built CLI: the turn was sent
+ * four times with "the gateway did not answer" between the attempts, then
+ * "This looked transient. Running the command again may work."
+ */
+export const PLAN_LIMITS_NOT_CONFIGURED = 'PLAN_LIMITS_NOT_CONFIGURED';
+
+export const CLIENT_SYNTHESISED_CODES: readonly string[] = [
+  ATLAS_ENTITLEMENT_UNSPECIFIED,
+  PLAN_LIMITS_NOT_CONFIGURED,
+];
 
 export const AUTHORIZATION_REASON_CODES: Readonly<Record<string, string>> = {
   // Atlas entitlement, from the server's paid-key limit check. On older
@@ -232,9 +246,12 @@ export const AUTHORIZATION_REASON_CODES: Readonly<Record<string, string>> = {
   // reads the client, including whoever wrote it.
   outside_published_contract: 'OUTSIDE_PUBLISHED_CONTRACT',
   not_in_published_contract: 'OPERATION_NOT_DESCRIBED',
-  // Credential management is session-only: no key may enumerate or revoke
-  // another. Distinct from the two above because neither minting a key nor a
-  // platform change is the remedy -- signing in is.
+  // Credential management is session-only: no key may create or enumerate keys,
+  // or revoke any key but its own (POST joined GET and DELETE in contract
+  // 2026-12-24.2). The body is FLAT, `error` a plain string, so this map keyed
+  // on `reason` is the only way the code is recovered. Distinct from the two
+  // above because neither minting a key nor a platform change is the remedy --
+  // signing in is.
   credential_management_requires_session: 'CREDENTIAL_MANAGEMENT_SESSION_ONLY',
 };
 
@@ -429,6 +446,11 @@ export function normaliseGatewayError(input: NormaliseErrorInput): EventiumRunti
       (reason ? AUTHORIZATION_REASON_CODES[reason] : undefined) ??
       (status === 403 && /atlas access required/i.test(payload.error)
         ? ATLAS_ENTITLEMENT_UNSPECIFIED
+        : undefined) ??
+      // Matched on status AND the whole sentence, so a genuine 503 outage is
+      // left retryable. The server sends this text only as a 503.
+      (status === 503 && /^plan limits not configured$/i.test(payload.error.trim())
+        ? PLAN_LIMITS_NOT_CONFIGURED
         : undefined) ??
       // THE SERVER'S OWN `code`, WHICH THIS BRANCH USED TO DISCARD.
       //
@@ -662,6 +684,9 @@ export const RETRYABLE_STATUSES: readonly number[] = [408, 425, 429, 500, 502, 5
  */
 export const PERMANENT_CODES: readonly string[] = [
   'PROVIDER_CREDITS_EXHAUSTED',
+  // A configuration state of the account, not an outage: no allowance row
+  // means fail closed until someone configures one.
+  PLAN_LIMITS_NOT_CONFIGURED,
   // An entitlement is not granted by asking again. `_UNVERIFIED` is
   // deliberately ABSENT: there the lookup failed, which is the one case
   // where retrying is the correct response rather than a waste.

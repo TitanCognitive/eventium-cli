@@ -711,6 +711,98 @@ describe('authorization refusals reach the developer', () => {
     expect(result.stderr).toContain('signed-in browser session');
   }, 60_000);
 
+  it('gives the sign-in remedy for the deployed key-minting refusal: a flat body, no error.code', async () => {
+    // The body POST /api/api-keys returns to ANY API-key caller since contract
+    // 2026-12-24.2, copied from the deployed service's response. `error` is a
+    // plain string, so the code comes from `reason` alone; a client that
+    // looked for `error.code` would find nothing.
+    const baseUrl = await startRefusingGateway(
+      'credential_management_requires_session',
+      'An API key cannot create, list or revoke credentials. Sign in to manage keys, so that a ' +
+        'compromised credential can neither mint a successor that outlives its revocation nor ' +
+        'disable the credential you would use to investigate it.',
+      403,
+      'Credential management requires a signed-in session',
+    );
+    const result = await runCli(['exec', 'anything', '--allow-insecure-loopback'], {
+      EVENTIUM_BASE_URL: baseUrl,
+      EVENTIUM_API_KEY: 'ev_test_e2e',
+    });
+    expect(result.stderr).toContain('cannot create');
+    expect(result.stderr).toContain('https://developer.eventium.ai/keys');
+    // Not the scope remedy: minting a better-scoped key is exactly what failed.
+    expect(result.stderr).not.toContain('eventium login --api-key');
+    expect(result.code).not.toBe(0);
+  }, 60_000);
+
+  /** Every request a fixed-503 stub receives, and the CLI's output. */
+  async function against503(error: string): Promise<{ requests: string[]; result: CliResult }> {
+    const requests: string[] = [];
+    server = createServer((request, response) => {
+      requests.push(`${request.method} ${(request.url ?? '').split('?')[0]}`);
+      response.writeHead(503, { 'Content-Type': 'application/json', 'X-Request-Id': 'req-503-e2e' });
+      response.end(JSON.stringify({ error, plan: null }));
+    });
+    await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve));
+    const baseUrl = `http://127.0.0.1:${(server!.address() as AddressInfo).port}`;
+    // A model is named so the run reaches the TURN, the request the runtime
+    // retries. Without one it stops at the model listing, which is never
+    // retried, and the control below would not fire.
+    const result = await runCli(
+      ['exec', 'anything', '--allow-insecure-loopback', '--max-steps', '1', '--model', 'test-model'],
+      { EVENTIUM_BASE_URL: baseUrl, EVENTIUM_API_KEY: 'ev_test_e2e' },
+    );
+    return { requests, result };
+  }
+
+  const repeated = (requests: string[]) => requests.filter((r, i) => requests.indexOf(r) !== i);
+
+  it('does not retry "Plan limits not configured", and does not call it transient', async () => {
+    // Measured against the built CLI before the fix, with a model configured:
+    // the turn went out FOUR times, each retry claiming the gateway "did not
+    // answer", and the run ended "This looked transient. Running the command
+    // again may work." The server fails closed when an account has no
+    // allowance configured, so the loop could never succeed.
+    const { requests, result } = await against503('Plan limits not configured');
+    expect(requests).toContain('POST /api/dev/agent/turn');
+    expect(repeated(requests)).toEqual([]);
+    expect(result.stderr).not.toMatch(/did not answer|retrying in/);
+    expect(result.stderr).not.toMatch(/looked transient/);
+    expect(result.stderr).toContain('not an outage');
+    expect(result.code).not.toBe(0);
+  }, 60_000);
+
+  it('still retries a genuine 503 outage, so the check above can see a retry', async () => {
+    // The firing control. Same harness, same command, a 503 that IS an outage.
+    const { requests } = await against503('Service Unavailable');
+    expect(repeated(requests)).toContain('POST /api/dev/agent/turn');
+  }, 60_000);
+
+  it('gives the same remedy when the refusal moves into the v1 envelope (contract .24.7)', async () => {
+    // .24.7 (queued, not deployed when this was written) answers the same
+    // refusal as eventium.error.v1: the code in `error.code`, the reason in
+    // `error.details.reason`, and the top-level `reason` kept but deprecated.
+    // The envelope branch reads `error.code` directly, so the advice must not
+    // depend on the deprecated field. It is left out here on purpose.
+    const baseUrl = await startGatewayWithBody({
+      error: {
+        code: 'CREDENTIAL_MANAGEMENT_SESSION_ONLY',
+        message: 'Credential management requires a signed-in session',
+        schema_version: 'eventium.error.v1',
+        details: { reason: 'credential_management_requires_session' },
+      },
+    });
+    const result = await runCli(['exec', 'anything', '--allow-insecure-loopback'], {
+      EVENTIUM_BASE_URL: baseUrl,
+      EVENTIUM_API_KEY: 'ev_test_e2e',
+    });
+    expect(result.stderr).toContain('CREDENTIAL_MANAGEMENT_SESSION_ONLY');
+    expect(result.stderr).toContain('cannot create');
+    expect(result.stderr).toContain('https://developer.eventium.ai/keys');
+    expect(result.stderr).not.toContain('eventium login --api-key');
+    expect(result.code).not.toBe(0);
+  }, 60_000);
+
   it('names the capability the gate asked for, not just the category', async () => {
     // The whole point of a scope refusal from the developer's side: WHICH
     // scope. The server says so in `detail`; the client used to print only
@@ -783,10 +875,24 @@ describe('authorization refusals reach the developer', () => {
 const GATE_SCOPE_DETAIL =
   "This operation requires the 'single_agent' capability, which this key's scopes do not grant.";
 
+/** Answer every request with one fixed JSON body. */
+async function startGatewayWithBody(body: unknown, status = 403): Promise<string> {
+  server = createServer((_request, response) => {
+    response.writeHead(status, {
+      'Content-Type': 'application/json',
+      'X-Request-Id': 'req-envelope-e2e',
+    });
+    response.end(JSON.stringify(body));
+  });
+  await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve));
+  return `http://127.0.0.1:${(server!.address() as AddressInfo).port}`;
+}
+
 async function startRefusingGateway(
   reason: string,
   detail: unknown = GATE_SCOPE_DETAIL,
   status = 403,
+  error = 'API key is not authorized for this operation',
 ): Promise<string> {
   server = createServer((_request, response) => {
     response.writeHead(status, {
@@ -795,7 +901,7 @@ async function startRefusingGateway(
     });
     response.end(
       JSON.stringify({
-        error: 'API key is not authorized for this operation',
+        error,
         ...(detail === undefined ? {} : { detail }),
         reason,
       }),
