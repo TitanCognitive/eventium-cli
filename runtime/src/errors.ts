@@ -1030,7 +1030,9 @@ export function mergeDetail(error: string, detail: unknown): string {
  * — an invented classification is worse than an honest absence, because the
  * advice that follows would be confident and wrong.
  */
-export function quotaDetail(error: EventiumRuntimeError): QuotaDetail | null {
+export function quotaDetail(
+  error: Pick<EventiumRuntimeError, 'code' | 'status' | 'details'>,
+): QuotaDetail | null {
   if (error.status !== 429 && error.code !== 'QUOTA_EXCEEDED' && error.code !== 'RATE_LIMITED') {
     return null;
   }
@@ -1140,6 +1142,68 @@ export function quotaAdvice(error: EventiumRuntimeError): string | null {
       // The service did not say which. Say that, rather than guessing.
       return 'Quota refused, and the service did not say whether this is a rate limit or a spent budget.';
   }
+}
+
+/**
+ * What kind of refusal this is, for a caller that has to ACT on it: a script
+ * branching on the CLI's exit code, or an editor control showing its reason.
+ *
+ * Three classes, kept apart because they need different responses:
+ *
+ *   not_permitted     the credential was refused, or the action is not granted
+ *                     for this scope. Fix the credential or the grant.
+ *   allowance_spent   a counted allowance refused the call, and it resets on its
+ *                     own window. Waiting until it resets works.
+ *   no_allowance      the account has no allowance for this at all, and nothing
+ *                     resets it. The account has to change.
+ *
+ * Read from the CODE and the refusal's shape (scope, day, limit), never from
+ * the text. The one sentence match is the client-named
+ * PLAN_LIMITS_NOT_CONFIGURED, which the error reader already pinned to its
+ * status and whole sentence.
+ *
+ * Deliberately NOT classified, so they keep their exit status:
+ * - a RATE refusal (RATE_LIMITED, scope "rate", the concurrency window), or a
+ *   429 that says neither rate nor budget. Waiting seconds is the remedy, or the
+ *   client cannot tell, and it must not guess "financial";
+ * - PROVIDER_CREDITS_EXHAUSTED, the PLATFORM's provider credits. It is not
+ *   the caller's allowance, and a script must not tell a customer to pay for it;
+ * - SUBSCRIPTION_REQUIRED as a financial class. The server returns it alike for
+ *   a role, a deployment that is not ready, or the plan, so it is not_permitted
+ *   until the causes have distinct codes;
+ * - QUOTA_EXCEEDED_HARD, which nothing in the service emits today.
+ */
+export type RefusalClass = 'not_permitted' | 'allowance_spent' | 'no_allowance';
+
+/** Codes meaning the credential was refused, or the action is not granted for this scope. */
+export const NOT_PERMITTED_CODES: readonly string[] = [
+  'AUTHENTICATION_REQUIRED',
+  'NOT_AUTHENTICATED',
+  'SIGN_IN_EXPIRED',
+  'ACCOUNT_EXECUTION_NOT_ENABLED',
+  'KEY_SCOPE_INSUFFICIENT',
+  'SCOPE_DENIED',
+  'CAPABILITY_DENIED',
+  'SUBSCRIPTION_REQUIRED',
+  'ENTITLEMENT_REQUIRED',
+  'ATLAS_ENTITLEMENT_ABSENT',
+  'ATLAS_ENTITLEMENT_INACTIVE',
+  'CREDENTIAL_MANAGEMENT_SESSION_ONLY',
+  'EXTERNAL_ACCESS_REQUIRES_SESSION',
+  'SANDBOX_CREDENTIAL_NOT_ACCEPTED',
+  'AUTH_FORBIDDEN',
+];
+
+/** Codes meaning the account has no allowance for the operation, and nothing resets it. */
+export const NO_ALLOWANCE_CODES: readonly string[] = [PLAN_LIMITS_NOT_CONFIGURED];
+
+export function refusalClass(
+  error: Pick<EventiumRuntimeError, 'code' | 'status' | 'details'>,
+): RefusalClass | null {
+  if (NO_ALLOWANCE_CODES.includes(error.code)) return 'no_allowance';
+  if (NOT_PERMITTED_CODES.includes(error.code)) return 'not_permitted';
+  if (quotaDetail(error)?.kind === 'budget') return 'allowance_spent';
+  return null;
 }
 
 function describeWindow(seconds: number): string {

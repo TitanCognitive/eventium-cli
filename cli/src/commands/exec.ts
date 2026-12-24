@@ -145,6 +145,9 @@ export async function runExec(context: Context, args: ParsedArgs): Promise<numbe
             usage: result.usage,
             reason: result.reason,
             answer: result.finalMessage,
+            // The class behind exit 77, 80 or 81, so a caller reading JSON
+            // need not decode the exit status.
+            ...(result.refusal ? { refusal: result.refusal } : {}),
           },
           null,
           2,

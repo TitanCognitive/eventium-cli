@@ -778,6 +778,95 @@ describe('authorization refusals reach the developer', () => {
     expect(repeated(requests)).toContain('POST /api/dev/agent/turn');
   }, 60_000);
 
+  // Exit codes a script can branch on (exit-codes.ts). Each refusal is tried on
+  // BOTH paths it can take: thrown before the run (no model named, so the model
+  // listing is refused) and as the run's own error event (a model named, so the
+  // turn is refused). A mapping wired into one path only is the defect to catch.
+  const exec = (baseUrl: string, extra: readonly string[] = []) =>
+    runCli(['exec', 'anything', '--allow-insecure-loopback', ...extra], {
+      EVENTIUM_BASE_URL: baseUrl,
+      EVENTIUM_API_KEY: 'ev_test_e2e',
+    });
+  const ON_THE_TURN = ['--model', 'test-model', '--max-steps', '1'];
+
+  it('exits 81 for "Plan limits not configured", on the turn and before it', async () => {
+    const { result: onTurn } = await against503('Plan limits not configured');
+    expect(onTurn.code).toBe(81);
+    await new Promise<void>((resolve) => server!.close(() => resolve()));
+    const before = await exec(await startGatewayWithBody({ error: 'Plan limits not configured', plan: null }, 503));
+    expect(before.code).toBe(81);
+  }, 60_000);
+
+  it('exits 80 for a spent daily allowance, and --json names the class', async () => {
+    const baseUrl = await startGatewayWithBody(
+      {
+        error: {
+          schema_version: 'eventium.error.v1',
+          code: 'PROVIDER_ALLOWANCE_EXHAUSTED',
+          message: "This account's model-token allowance for today is used up.",
+          retryable: false,
+          request_id: 'req-budget-e2e',
+          details: {
+            window: 'account',
+            scope: 'budget',
+            unit: 'tokens',
+            requested: 4000,
+            remaining: 0,
+            limit: 1_000_000,
+            resets_at: '2026-12-25T00:00:00Z',
+          },
+        },
+      },
+      429,
+    );
+    const result = await exec(baseUrl, [...ON_THE_TURN, '--json']);
+    expect(result.code).toBe(80);
+    expect(JSON.parse(result.stdout)).toMatchObject({ ok: false, refusal: 'allowance_spent' });
+  }, 60_000);
+
+  it('exits 77 for the session-only credential refusal, on the turn and before it', async () => {
+    const before = await refuse('credential_management_requires_session');
+    expect(before.code).toBe(77);
+    await new Promise<void>((resolve) => server!.close(() => resolve()));
+    const onTurn = await exec(await startRefusingGateway('credential_management_requires_session'), ON_THE_TURN);
+    expect(onTurn.code).toBe(77);
+  }, 60_000);
+
+  it('exits 77, NOT a financial code, for SUBSCRIPTION_REQUIRED', async () => {
+    // Returned alike for a role, a deployment that is not ready, or the plan.
+    const baseUrl = await startGatewayWithBody({
+      error: {
+        schema_version: 'eventium.error.v1',
+        code: 'SUBSCRIPTION_REQUIRED',
+        message: 'This action is not available for the selected scope.',
+        retryable: false,
+        request_id: 'req-sub-e2e',
+        details: {},
+        capability: 'multi_agent',
+      },
+    });
+    const result = await exec(baseUrl, ON_THE_TURN);
+    expect(result.code).toBe(77);
+  }, 60_000);
+
+  it('CONTROL: a refusal of none of the three classes still exits 1', async () => {
+    const baseUrl = await startGatewayWithBody(
+      {
+        error: {
+          schema_version: 'eventium.error.v1',
+          code: 'INVALID_MESSAGES',
+          message: 'The conversation is not valid.',
+          retryable: false,
+          request_id: 'req-invalid-e2e',
+          details: {},
+        },
+      },
+      400,
+    );
+    const result = await exec(baseUrl, ON_THE_TURN);
+    expect(result.code).toBe(1);
+  }, 60_000);
+
   it('gives the same remedy when the refusal moves into the v1 envelope (contract .24.7)', async () => {
     // .24.7 (queued, not deployed when this was written) answers the same
     // refusal as eventium.error.v1: the code in `error.code`, the reason in

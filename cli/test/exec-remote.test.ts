@@ -50,6 +50,22 @@ describe('remoteExecVerdict — the exit-code policy', () => {
     // error+done is the normal terminal pair; if we saw the error we have the disposition.
     expect(remoteExecVerdict(state({ sawDone: false, errorRetryable: false }))).toEqual({ exitCode: 1, outcome: 'error' });
   });
+
+  it('a refusal class takes its own exit code, ahead of the retryable flag (exit-codes.ts)', () => {
+    const refused = (errorRefusal: NonNullable<RemoteExecState['errorRefusal']>, errorRetryable: boolean) =>
+      remoteExecVerdict(state({ sawDone: true, errorRetryable, errorRefusal })).exitCode;
+    expect(refused('not_permitted', false)).toBe(77);
+    expect(refused('allowance_spent', false)).toBe(80);
+    expect(refused('no_allowance', false)).toBe(81);
+    // An allowance that resets tonight is not "retry now", even if flagged retryable.
+    expect(refused('allowance_spent', true)).toBe(80);
+  });
+
+  it('approval-required still wins over a refusal class', () => {
+    expect(
+      remoteExecVerdict(state({ sawDone: true, errorRefusal: 'not_permitted', approvalRequired: true })).exitCode,
+    ).toBe(2);
+  });
 });
 
 // --- consumeRemoteStream integration: fed events, captured stdout ---
@@ -131,6 +147,16 @@ describe('consumeRemoteStream', () => {
     expect(code).toBe(1); // hard failure from the server's retryable:false, not derived from the code
     expect(stdout).toContain('partial');
     expect(stdout).not.toContain('TRAILING-GARBAGE');
+  });
+
+  it('an error frame with a not-permitted code exits 77, not 1', async () => {
+    const { code } = await capture(() =>
+      consumeRemoteStream(context, feed(
+        { type: 'error', code: 'CAPABILITY_DENIED', message: 'not available for the selected scope', retryable: false },
+        { type: 'done' },
+      ), opts),
+    );
+    expect(code).toBe(77);
   });
 
   it('a dropped stream (no done) exits EX_TEMPFAIL', async () => {

@@ -18,6 +18,7 @@ import { McpClient, EventiumRuntimeError } from '@eventium/agent-runtime';
 import { VERSION } from '../version.js';
 import { flagBoolean, flagNumber, flagString, type ParsedArgs } from '../args.js';
 import { tokenExpired } from '../credentials.js';
+import { applyAccountScopeDefault } from '../account-scope-default.js';
 import type { Context } from '../context.js';
 import { EVENTIUM_MCP } from '../mcp-config.js';
 import {
@@ -468,6 +469,9 @@ async function withMemoryClient<T>(
   context: Context,
   run: (client: McpClient) => Promise<T>,
 ): Promise<T> {
+  // The account's own selected scope when none is configured, exactly as the
+  // agent does, so `memory recall` and `exec` reach the same project memory.
+  await applyAccountScopeDefault(context);
   const projectId = (context.config.projectId ?? '').trim();
   if (projectId === '') {
     throw new EventiumRuntimeError(

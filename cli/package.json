@@ -1,6 +1,6 @@
 {
   "name": "@eventium/cli",
-  "version": "0.3.17",
+  "version": "0.3.18",
   "description": "Eventium CLI - an agentic coding assistant for the terminal.",
   "keywords": [
     "eventium",

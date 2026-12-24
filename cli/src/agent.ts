@@ -19,8 +19,6 @@ import {
   resolveDefaultModel,
   saveBaseline,
   type MultiFilePatch,
-  accountDefaultScope,
-  resolveExecutionCredential,
 } from '@eventium/agent-runtime';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -35,12 +33,15 @@ import {
   type ClientIdentity,
   type ModelTransport,
   type PermissionPrompter,
+  type RefusalClass,
   type Runtime,
   type SessionCheckpoint,
   type TokenUsage,
 } from '@eventium/agent-runtime';
 
+import { applyAccountScopeDefault } from './account-scope-default.js';
 import { requireApiKey, type Context } from './context.js';
+import { exitCodeForRefusal } from './exit-codes.js';
 import { resolveMcpUrl } from './commands/mcp.js';
 import { requestTracer } from './trace.js';
 import { installCancellation } from './ui/prompt.js';
@@ -100,13 +101,21 @@ export async function buildRuntime(context: Context, options: BuildOptions): Pro
   // throws: no token, an unreachable endpoint or a server offering nothing
   // all yield an empty list, and the agent runs without memory rather than
   // refusing to start.
+  // The developer's intent. `memory = off` (config, or EVENTIUM_MEMORY=off)
+  // means no memory at all: no tools, no recall, no end-of-run record, and no
+  // request to the host for its MCP address. Before 2026-12-24 only `eventium
+  // memory status` read this setting, so it reported memory "Disabled for this
+  // workspace" while the agent recalled and wrote as usual.
+  const memoryWanted = context.config.memory !== 'off';
   const credential = await context.credential();
   // Prefer the developer lane (API key): the product lane (the OAuth memory
   // token) is unsatisfiable from this client — see memoryCredential /
   // MEMORY_LANE_NOTE. Resolved the same way requireApiKey does, but non-throwing
   // so a missing key leaves memory unavailable rather than aborting the run.
   const apiKey = process.env.EVENTIUM_API_KEY?.trim() || credential?.apiKey;
-  const memoryCred = memoryCredential({ apiKey, memoryToken: credential?.accessToken });
+  const memoryCred = memoryWanted
+    ? memoryCredential({ apiKey, memoryToken: credential?.accessToken })
+    : null;
   // The MCP this API host names. Without it the runtime's default is the
   // PRODUCTION MCP, which would receive a credential issued for another host.
   let mcpUrl: string | undefined;
@@ -185,49 +194,17 @@ export async function buildRuntime(context: Context, options: BuildOptions): Pro
       : { customInstructions: context.config.customInstructions }),
     ...(options.resume === undefined ? {} : { resume: options.resume }),
     maxSteps: options.maxSteps ?? context.config.maxSteps ?? 40,
-    // Both halves: the tools, and the prompt paragraph that names them. The
-    // runtime ANDs this with the registry, so passing true without the tools
-    // would still not claim memory -- but passing the tools is what makes it
-    // true, which is the honest direction.
+    // Both halves: the tools, and the prompt paragraph that names them.
     additionalTools: memory.tools,
     ...(context.config.subtasks === true ? { subtasks: true } : {}),
-    memoryAvailable: memory.tools.length > 0,
+    // The INTENT, as `createRuntime` documents it; the runtime ANDs it with
+    // the registry, so the prompt claims memory only when the tools are there.
+    // This used to pass whether the tools LOADED, so a fetch that failed told
+    // the runtime memory was not wanted, and the turn said memory "is turned
+    // off for this workspace" when it was on and could not be reached.
+    memoryAvailable: memoryWanted,
     ...(gitBranch === null ? {} : { gitBranch }),
   });
-}
-
-/**
- * Bind Atlas to the account's own selected scope when none is configured.
- *
- * Measured on production, 2026-12-23: with nothing configured, every turn
- * skipped Atlas recall AND writeback ("no workspace or project is
- * configured"), so nothing a developer did reached Atlas. The server already
- * names the account's selected scope in `/api/me/capabilities` for the same
- * credential, so this uses that, says so, and changes nothing when the
- * developer set a scope explicitly. Failure is silent here because the run
- * then reports memory as unavailable in its own words.
- */
-async function applyAccountScopeDefault(context: Context): Promise<void> {
-  if (context.config.projectId !== undefined || context.config.workspaceId !== undefined) return;
-  const resolved = resolveExecutionCredential({
-    environmentKey: process.env.EVENTIUM_API_KEY,
-    stored: await context.credential(),
-  });
-  if (resolved.kind !== 'environment' && resolved.kind !== 'api-key' && resolved.kind !== 'account') return;
-  const scope = await accountDefaultScope({
-    baseUrl: context.endpoint.baseUrl,
-    credential: resolved.value,
-    userAgent: `eventium-cli/${BUILD_ID}`,
-  });
-  if (!scope) return;
-  if (scope.projectId) context.config.projectId = scope.projectId;
-  if (scope.workspaceId) context.config.workspaceId = scope.workspaceId;
-  process.stderr.write(
-    `${context.style.dim(
-      `Atlas memory: using your account's selected ${scope.projectId ? `project ${scope.projectId}` : `workspace ${scope.workspaceId}`}` +
-        ' (set another with ‘eventium config set projectId <id>’).',
-    )}\n`,
-  );
 }
 
 async function defaultTransport(context: Context): Promise<ModelTransport> {
@@ -265,6 +242,8 @@ export interface RunResult {
   reason: string;
   /** Wall-clock time for the whole run. */
   elapsedMs: number;
+  /** The class of the refusal that ended the run, when it was one (see `exit-codes.ts`). */
+  refusal?: RefusalClass;
 }
 
 /**
@@ -329,6 +308,7 @@ export async function runInstruction(
   let usage: TokenUsage = { input_tokens: 0, output_tokens: 0 };
   let reason = 'complete';
   let sawError = false;
+  let refusal: RefusalClass | undefined;
 
   try {
     for await (const event of runtime.loop.run({
@@ -343,7 +323,10 @@ export async function runInstruction(
 
       if (event.type === 'usage') usage = event.cumulative;
       if (event.type === 'session_end') reason = event.reason;
-      if (event.type === 'error') sawError = true;
+      if (event.type === 'error') {
+        sawError = true;
+        refusal = event.refusal;
+      }
 
       // Record what each file looked like before this session first touched
       // it, so `eventium undo` can exist at all. Best-effort: a baseline that
@@ -363,7 +346,7 @@ export async function runInstruction(
   }
 
   const meta = runtime.loop.sessionMeta;
-  const exitCode = sawError ? 1 : reason === 'cancelled' ? 130 : 0;
+  const exitCode = sawError ? (exitCodeForRefusal(refusal) ?? 1) : reason === 'cancelled' ? 130 : 0;
 
   return {
     exitCode,
@@ -373,6 +356,7 @@ export async function runInstruction(
     finalMessage: context.renderer.lastMessage,
     reason,
     elapsedMs: Date.now() - started,
+    ...(refusal ? { refusal } : {}),
   };
 }
 

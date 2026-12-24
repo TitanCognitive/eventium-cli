@@ -82,7 +82,7 @@ export type IngestSkipReason =
 export const INGEST_SKIP_REASONS: Readonly<Record<IngestSkipReason, string>> = {
   memory_disabled: 'project memory is turned off for this workspace',
   no_scope_configured: 'no workspace or project is configured, so there is no Atlas scope to write to',
-  memory_unavailable: 'the Atlas memory server did not provide a store tool for this credential',
+  memory_unavailable: 'no project memory tools were available for this run',
   run_not_completed: 'the run did not complete, so there is no authorized outcome to record',
   nothing_meaningful_changed: 'nothing was changed, so there is nothing durable to record',
   permission_denied: 'storing project memory was not permitted',

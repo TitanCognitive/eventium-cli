@@ -6,6 +6,8 @@
  * fails the build if anything under `src/` reaches for one.
  */
 
+import type { RefusalClass } from './errors.js';
+
 // ---------------------------------------------------------------------------
 // Conversation content
 // ---------------------------------------------------------------------------
@@ -436,6 +438,12 @@ export type AgentEvent =
       requestId?: string;
       /** The authorization gate's `reason`, when it refused. */
       reason?: string;
+      /**
+       * What a caller must DO about the refusal, when it is one of the three
+       * actionable kinds (see `refusalClass`). Absent for every other error,
+       * including rate limits, which waiting seconds resolves.
+       */
+      refusal?: RefusalClass;
     };
 
 // ---------------------------------------------------------------------------

@@ -23,7 +23,7 @@
 import { randomUUID } from 'node:crypto';
 
 import type { AuditSink } from '../audit/log.js';
-import { CancelledError, EventiumRuntimeError } from '../errors.js';
+import { CancelledError, EventiumRuntimeError, refusalClass } from '../errors.js';
 import { ingestOutcome, type IngestResult } from '../memory/ingest.js';
 import {
   RECALL_BUDGET_MS,
@@ -740,6 +740,7 @@ export class AgentLoop {
             message: runtime.message,
           });
           const details = runtime.details as { reason?: unknown } | undefined;
+          const refusal = refusalClass(runtime);
           yield {
             type: 'error',
             code: runtime.code,
@@ -747,6 +748,7 @@ export class AgentLoop {
             retryable: runtime.retryable,
             ...(runtime.requestId ? { requestId: runtime.requestId } : {}),
             ...(typeof details?.reason === 'string' ? { reason: details.reason } : {}),
+            ...(refusal ? { refusal } : {}),
           };
           endReason = 'error';
           break;
@@ -758,7 +760,10 @@ export class AgentLoop {
             turn: turnNumber,
             ...transportError,
           });
-          yield { type: 'error', ...transportError };
+          // A stream frame carries a code but no status or details, so only a
+          // code-named class can be read from it.
+          const refusal = refusalClass({ code: transportError.code });
+          yield { type: 'error', ...transportError, ...(refusal ? { refusal } : {}) };
           endReason = 'error';
           break;
         }

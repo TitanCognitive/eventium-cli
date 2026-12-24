@@ -47,10 +47,14 @@ export {
   parseRetryAfter,
   quotaAdvice,
   quotaDetail,
+  refusalClass,
+  NOT_PERMITTED_CODES,
+  NO_ALLOWANCE_CODES,
   type ErrorDialect,
   type NormaliseErrorInput,
   type QuotaDetail,
   type QuotaKind,
+  type RefusalClass,
 } from './errors.js';
 
 export {

@@ -23,12 +23,15 @@ import { requireApiKey, type Context } from '../context.js';
 import {
   createSession,
   listProjects,
+  refusalClass,
   startRemoteExecution,
   type CreateSessionOutcome,
   type ListProjectsOutcome,
+  type RefusalClass,
   type RemoteTurnEvent,
   type RemoteTurnStart,
 } from '@eventium/agent-runtime';
+import { exitCodeForRefusal } from '../exit-codes.js';
 
 /** `EX_TEMPFAIL` — a transient failure worth retrying, so CI can tell it from a hard failure. */
 const EX_TEMPFAIL = 75;
@@ -46,6 +49,8 @@ export interface RemoteExecState {
   readonly sawDone: boolean;
   /** present iff an `error` event arrived; the server's own flag, never derived from the code. */
   readonly errorRetryable?: boolean;
+  /** the refusal class of that error's code, when it is one of the three (see `exit-codes.ts`). */
+  readonly errorRefusal?: RefusalClass;
   readonly approvalRequired: boolean;
 }
 
@@ -54,6 +59,10 @@ export type RemoteExecOutcome = 'answered' | 'no-answer' | 'approval-required' |
 export function remoteExecVerdict(state: RemoteExecState): { exitCode: number; outcome: RemoteExecOutcome } {
   // Approval blocks the turn and a retry hits the same gate: actionable, not retryable.
   if (state.approvalRequired) return { exitCode: 2, outcome: 'approval-required' };
+  // A refusal a script must act on differently gets its own number, ahead of
+  // retryability: an allowance that resets tonight is not "retry now".
+  const refused = exitCodeForRefusal(state.errorRefusal);
+  if (refused !== undefined) return { exitCode: refused, outcome: 'error' };
   // The server's `retryable` decides; never derived from the code (EMPTY_AGENT_RESPONSE is emitted
   // both retryable and not by different producers).
   if (state.errorRetryable !== undefined) {
@@ -236,6 +245,12 @@ export async function consumeRemoteStream(
     answer,
     sawDone,
     ...(errorEvent === undefined ? {} : { errorRetryable: errorEvent.retryable === true }),
+    ...(errorEvent?.code === undefined
+      ? {}
+      : (() => {
+          const refusal = refusalClass({ code: errorEvent.code });
+          return refusal ? { errorRefusal: refusal } : {};
+        })()),
     approvalRequired: approval !== undefined,
   });
 

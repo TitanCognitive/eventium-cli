@@ -6,12 +6,13 @@
  * each can be tested without spawning a process.
  */
 
-import { EventiumRuntimeError, quotaAdvice } from '@eventium/agent-runtime';
+import { EventiumRuntimeError, quotaAdvice, refusalClass } from '@eventium/agent-runtime';
 
 import { authorizationAdvice } from './advice.js';
 import { flagBoolean, parseArgs, type ParsedArgs } from './args.js';
 import { PERMISSION_MODES, isPermissionMode } from './config.js';
 import { createContext, type Context } from './context.js';
+import { exitCodeForRefusal } from './exit-codes.js';
 import { BUILD_ID } from './identity.js';
 import { Style, detectColour } from './ui/terminal.js';
 
@@ -255,6 +256,9 @@ function reportFailure(context: Context, error: unknown): number {
     const authzAdvice = authorizationAdvice(error.code);
     if (authzAdvice) process.stderr.write(style.dim(authzAdvice));
 
+    // 77, 80 or 81 for a refusal a script must act on differently (exit-codes.ts).
+    const refused = exitCodeForRefusal(refusalClass(error));
+    if (refused !== undefined) return refused;
     return error.retryable ? 75 : 1; // 75 = EX_TEMPFAIL, so CI can tell them apart
   }
 
