@@ -17,6 +17,13 @@ import type { AgentEvent, ToolRisk } from '@eventium/agent-runtime';
 
 import { authorizationAdvice } from '../advice.js';
 import { type Glyphs } from './brand.js';
+import {
+  createTerminalMarkdownStream,
+  renderMarkdownTerminal,
+  terminalMarkdownOptions,
+  type TerminalMarkdownOptions,
+  type TerminalMarkdownStream,
+} from './markdown.js';
 import { Style, formatCount, formatDuration, truncate, wrapText } from './terminal.js';
 
 export interface RendererOptions {
@@ -28,6 +35,14 @@ export interface RendererOptions {
   showDiffs?: boolean;
   /** Suppress tool-by-tool activity, for `exec --quiet`. */
   quiet?: boolean;
+  /**
+   * Render answers as Markdown: headings, lists, tables, code. For a
+   * terminal only -- piped output keeps the answer's own text, which is what
+   * a script or a file wants.
+   */
+  markdown?: boolean;
+  /** ASCII rules and borders, for terminals without box drawing. */
+  ascii?: boolean;
 }
 
 const RISK_LABEL: Record<ToolRisk, string> = {
@@ -50,6 +65,9 @@ export class Renderer {
   private streaming = false;
   private readonly started = new Map<string, number>();
   private lastAssistantText = '';
+  private readonly markdown: TerminalMarkdownOptions | null;
+  /** The answer being streamed as Markdown, while one is. */
+  private markdownStream: TerminalMarkdownStream | null = null;
 
   constructor(options: RendererOptions) {
     this.style = options.style;
@@ -58,6 +76,9 @@ export class Renderer {
     this.write = options.write;
     this.showDiffs = options.showDiffs ?? false;
     this.quiet = options.quiet ?? false;
+    this.markdown = options.markdown
+      ? terminalMarkdownOptions(this.style, this.width, options.ascii ?? false)
+      : null;
   }
 
   /** The assistant text of the most recent completed message. */
@@ -81,16 +102,23 @@ export class Renderer {
 
       case 'assistant_delta':
         this.streaming = true;
-        this.write(event.text);
+        if (this.markdown) {
+          // Printed as each block becomes final, so nothing shown is taken
+          // back; code lines appear as they complete.
+          this.markdownStream ??= createTerminalMarkdownStream(this.markdown);
+          this.write(this.markdownStream.push(event.text));
+        } else {
+          this.write(event.text);
+        }
         break;
 
       case 'assistant_message':
         this.lastAssistantText = event.text;
         if (this.streaming) {
-          this.streaming = false;
-          this.blank();
+          this.endStream();
         } else if (event.text.trim() !== '') {
-          this.line(wrapText(event.text, this.width));
+          if (this.markdown) this.write(renderMarkdownTerminal(event.text, this.markdown));
+          else this.line(wrapText(event.text, this.width));
           this.blank();
         }
         break;
@@ -279,8 +307,17 @@ export class Renderer {
 
   /** End a streaming line before printing something structural. */
   private breakStream(): void {
-    if (this.streaming) {
-      this.streaming = false;
+    if (this.streaming) this.endStream();
+  }
+
+  /** Finish the streamed answer: the rest of the Markdown, or end the raw line. */
+  private endStream(): void {
+    this.streaming = false;
+    if (this.markdownStream) {
+      // Ends with a newline already, as every rendered block does.
+      this.write(this.markdownStream.end());
+      this.markdownStream = null;
+    } else {
       this.blank();
     }
   }

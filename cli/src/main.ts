@@ -31,6 +31,7 @@ import { runLogin } from './commands/login.js';
 import { runLogout } from './commands/logout.js';
 import { runMcp } from './commands/mcp.js';
 import { runMemory } from './commands/memory.js';
+import { runRegenerate } from './commands/regenerate.js';
 import { runResume } from './commands/resume.js';
 import { runReview } from './commands/review.js';
 import { runSessions } from './commands/sessions.js';
@@ -64,6 +65,7 @@ const COMMANDS: Record<string, CommandHandler> = {
   mcp: runMcp,
   memory: runMemory,
   resume: runResume,
+  regenerate: runRegenerate,
   review: runReview,
   sessions: runSessions,
   undo: runUndo,

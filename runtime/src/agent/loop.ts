@@ -176,6 +176,13 @@ export interface CompactionResult {
 export interface RunOptions {
   /** The user's instruction for this run. */
   instruction: string;
+  /**
+   * Files the developer attached to this request, as ONE block built by
+   * `attachmentBlock()` (or carried verbatim from an earlier request by
+   * regenerate). Sent before the instruction, so the instruction stays the
+   * request's last text block.
+   */
+  attachmentBlock?: string;
   signal?: AbortSignal;
 }
 
@@ -597,6 +604,7 @@ export class AgentLoop {
           // Context first, instruction second, so the model reads what the
           // project already knows before it reads what it is being asked.
           ...(memoryBlock === null ? [] : [{ type: 'text' as const, text: memoryBlock }]),
+          ...(runOptions.attachmentBlock ? [{ type: 'text' as const, text: runOptions.attachmentBlock }] : []),
           { type: 'text', text: runOptions.instruction },
         ],
       });

@@ -33,6 +33,7 @@
  */
 
 import {
+  EXTERNAL_ACCESS_PORTAL_URL,
   ExternalAccessRefusal,
   diagnoseExternalAccess,
   enableExternalAccess,
@@ -241,6 +242,23 @@ function reportRefusal(context: Context, error: unknown, action: string): number
 }
 
 export function adviseOnRefusal(error: ExternalAccessRefusal): string {
+  // A key can no longer change its own MCP authority (security ruling, 2026-12-24):
+  // POST and DELETE need a signed-in session, and a sandbox key is refused outright.
+  // Both are stated by the server's own code, so they are routed first.
+  if (error.reason === 'EXTERNAL_ACCESS_REQUIRES_SESSION') {
+    return (
+      'Changing MCP access needs a signed-in session: an API key cannot grant or revoke its ' +
+      `own MCP authority. Open ${EXTERNAL_ACCESS_PORTAL_URL}, sign in, and use External access. ` +
+      '‘eventium mcp access’ still reads the current state with this key.'
+    );
+  }
+  if (error.reason === 'SANDBOX_CREDENTIAL_NOT_ACCEPTED') {
+    return (
+      'A sandbox key cannot read or change external MCP access. Use your own API key to ' +
+      `read it, or change it on ${EXTERNAL_ACCESS_PORTAL_URL}, signed in.`
+    );
+  }
+
   if (error.status === 401) {
     return (
       'No usable credential reached the server. This route takes an API key in ' +

@@ -104,6 +104,7 @@ const COMMANDS: Record<string, CommandHelp> = {
       'With --remote the task runs ON Apex (its workspace) instead of the local runtime.',
     flags: [
       ['--quiet', 'Suppress tool activity; print only the final answer.'],
+      ['--attach <path>', 'Send a text file with the task (up to 200,000 bytes; binary files are refused, not converted).'],
       ['--json', 'Emit the result as JSON, including the session id and usage.'],
       ['--permission-mode <mode>', 'Use trusted to permit workspace writes without prompting. Writes to project memory still ask.'],
       ['--max-steps <n>', 'Stop after this many model calls. Default: 40. One request can take several, one per tool round, and each is metered.'],
@@ -119,6 +120,15 @@ const COMMANDS: Record<string, CommandHelp> = {
     detail:
       'With no id, resumes the most recent session in this repository. A short id prefix works, ' +
       'like a git sha. `eventium sessions` lists them.',
+  },
+  regenerate: {
+    usage: 'eventium regenerate [session-id]',
+    summary: 'Answer the last request again, in a new branch.',
+    detail:
+      'Forks the session one request before the end and asks the last request again there, ' +
+      'word for word. The original session and its answer are unchanged, so you can resume ' +
+      'either. With no id, the most recent session in this repository. Uses the model the ' +
+      'session ran with unless --model is given.',
   },
   reattach: {
     usage: 'eventium reattach --handle "<text>" | --session <id> --request <id> --project <id>',
@@ -315,6 +325,7 @@ export function helpText(style: Style, command?: string): string {
     'init',
     'exec',
     'resume',
+    'regenerate',
     'undo',
     'compact',
     'feedback',

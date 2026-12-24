@@ -34,6 +34,11 @@ export function detectColour(stream: NodeJS.WriteStream = process.stdout): Colou
 export class Style {
   constructor(private readonly support: ColourSupport) {}
 
+  /** Whether escape codes are written at all. */
+  get colour(): boolean {
+    return this.support.enabled;
+  }
+
   private wrap(code: string, text: string): string {
     return this.support.enabled ? `${code}${text}${RESET}` : text;
   }

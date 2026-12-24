@@ -12,7 +12,9 @@
  *    a surprised developer knows exactly what to grant.
  */
 
-import { flagBoolean, type ParsedArgs } from '../args.js';
+import { attachmentBlock, readAttachment } from '@eventium/agent-runtime';
+
+import { flagBoolean, flagString, type ParsedArgs } from '../args.js';
 import { buildRuntime, runInstruction } from '../agent.js';
 import type { Context } from '../context.js';
 import {
@@ -20,6 +22,7 @@ import {
   worktreeChanges,
   type Worktree,
 } from '@eventium/agent-runtime';
+import { preferAscii } from '../ui/brand.js';
 import { Renderer } from '../ui/render.js';
 import { runRemoteExec } from './exec-remote.js';
 
@@ -51,6 +54,20 @@ export async function runExec(context: Context, args: ParsedArgs): Promise<numbe
   const quiet = flagBoolean(args, 'quiet', 'q') === true;
   const asJson = flagBoolean(args, 'json') === true;
   const isolate = flagBoolean(args, 'worktree') === true;
+
+  // A file attached to the task. Read from the shell's directory, BEFORE an
+  // isolated worktree moves the workspace, and refused up front: a task run
+  // without the file it was given would answer a different question.
+  let attachmentBlockText: string | undefined;
+  const attachPath = flagString(args, 'attach');
+  if (attachPath !== undefined) {
+    const read = await readAttachment(attachPath, process.cwd());
+    if (!read.ok) {
+      process.stderr.write(`${context.style.danger('Not attached:')} ${read.message}\n`);
+      return 2;
+    }
+    attachmentBlockText = attachmentBlock([read.attachment]) ?? undefined;
+  }
 
   // Created BEFORE the runtime, because the runtime's workspace root has to
   // be the worktree: tools resolve paths against it, so pointing it at the
@@ -85,6 +102,8 @@ export async function runExec(context: Context, args: ParsedArgs): Promise<numbe
     write: (text) => process.stderr.write(text),
     showDiffs: context.config.showDiffs ?? false,
     quiet,
+    markdown: process.stderr.isTTY === true,
+    ascii: context.config.ascii ?? preferAscii(),
   });
   const original = context.renderer;
   (context as { renderer: Renderer }).renderer = progress;
@@ -101,7 +120,10 @@ export async function runExec(context: Context, args: ParsedArgs): Promise<numbe
   }
 
   try {
-    const result = await runInstruction(context, runtime, instruction, { quiet });
+    const result = await runInstruction(context, runtime, instruction, {
+      quiet,
+      ...(attachmentBlockText ? { attachmentBlock: attachmentBlockText } : {}),
+    });
 
     // A turn that completed and produced NO answer is not a success for a command
     // whose documented contract is "the answer to stdout, so the answer can be

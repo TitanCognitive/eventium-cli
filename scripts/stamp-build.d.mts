@@ -35,3 +35,9 @@ export declare function stamp(): {
  * waiting for a dirty tree to reveal that it does not.
  */
 export declare function artifactInputs(): string[];
+
+/**
+ * BUILT_AT: SOURCE_DATE_EPOCH when set (so a rebuild is byte-identical),
+ * otherwise the current time. Throws on a malformed SOURCE_DATE_EPOCH.
+ */
+export declare function builtAtFrom(env?: Record<string, string | undefined>, now?: () => Date): string;

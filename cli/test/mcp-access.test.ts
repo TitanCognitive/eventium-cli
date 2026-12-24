@@ -167,6 +167,22 @@ describe('a refusal names which gate said no', () => {
     return adviseOnRefusal(new ExternalAccessRefusal('POST', status, reason, undefined));
   }
 
+  it('a key that may no longer change its own MCP access is sent to the signed-in page', () => {
+    // Security ruling 2026-12-24: POST/DELETE need a session. The advice must
+    // name the page, not the raw route, and say the read still works with a key.
+    const advice = advise(403, 'EXTERNAL_ACCESS_REQUIRES_SESSION');
+    expect(advice).toContain('https://developer.eventium.ai/keys');
+    expect(advice).toMatch(/signed-in session/);
+    expect(advice).toMatch(/eventium mcp access/);
+    expect(advice).not.toContain('/api/developer/sandbox');
+  });
+
+  it('a sandbox key is told it cannot touch external access at all', () => {
+    const advice = advise(403, 'SANDBOX_CREDENTIAL_NOT_ACCEPTED');
+    expect(advice).toMatch(/sandbox key cannot/i);
+    expect(advice).toContain('https://developer.eventium.ai/keys');
+  });
+
   it('🔴 does not send a contract-gate refusal to ask for MCP access', () => {
     // The expensive error. This 403 means the operation is withheld from API
     // keys on this deployment; the account's MCP authority is not in question.

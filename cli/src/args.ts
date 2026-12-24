@@ -75,6 +75,9 @@ const VALUE_FLAGS = new Set([
   // configure. Without this, `--client codex` parses `codex` as a positional
   // and the selection silently falls back to the default set.
   'client',
+  // `eventium exec --attach notes.md "<task>"`: without this, `notes.md`
+  // would parse as part of the task and the flag as a bare boolean.
+  'attach',
   'tool',
   'limit',
   'format',

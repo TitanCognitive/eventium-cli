@@ -320,7 +320,7 @@ export async function runInstruction(
   context: Context,
   runtime: Runtime,
   instruction: string,
-  options: { quiet?: boolean } = {},
+  options: { quiet?: boolean; attachmentBlock?: string } = {},
 ): Promise<RunResult> {
   const controller = new AbortController();
   const removeHandler = installCancellation(controller, process.stdout, context.style);
@@ -333,6 +333,7 @@ export async function runInstruction(
   try {
     for await (const event of runtime.loop.run({
       instruction,
+      ...(options.attachmentBlock ? { attachmentBlock: options.attachmentBlock } : {}),
       signal: controller.signal,
     })) {
       if (!options.quiet) context.renderer.render(event);

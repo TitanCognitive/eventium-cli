@@ -36,6 +36,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 
 import type { ChangedFile } from './changes.js';
+import { writeFileAtomic } from '../util/atomic-write.js';
 
 /** One persisted baseline. The shape on disk, versioned. */
 interface BaselineRecord {
@@ -83,9 +84,7 @@ export async function saveBaseline(
   // Written through a temporary file: a half-written baseline is worse than
   // an absent one, because an undo would restore a truncated file and report
   // success.
-  const temporary = `${target}.tmp`;
-  await fs.writeFile(temporary, JSON.stringify(record, null, 2), { encoding: 'utf8', mode: 0o600 });
-  await fs.rename(temporary, target);
+  await writeFileAtomic(target, JSON.stringify(record, null, 2), { mode: 0o600 });
 }
 
 /**

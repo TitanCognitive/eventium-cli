@@ -17,6 +17,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 
+import { ATTACHMENTS_OPEN } from '../attachments.js';
+import { writeFileAtomic } from '../util/atomic-write.js';
 import type { AgentMessage, SessionCheckpoint, SessionMeta } from '../types.js';
 
 export interface SessionStoreOptions {
@@ -293,9 +295,7 @@ export class SessionStore {
 }
 
 async function writeAtomic(file: string, content: string): Promise<void> {
-  const temporary = `${file}.${process.pid}.${Date.now()}.tmp`;
-  await fs.writeFile(temporary, content, { encoding: 'utf8', mode: 0o600 });
-  await fs.rename(temporary, file);
+  await writeFileAtomic(file, content, { mode: 0o600 });
 }
 
 /** A short, human-usable title derived from the first instruction. */
@@ -342,6 +342,73 @@ export function sessionRequests(messages: readonly AgentMessage[]): { index: num
     requests.push({ index: requests.length + 1, text: text.length > 60 ? `${text.slice(0, 59)}…` : text });
   }
   return requests;
+}
+
+/**
+ * The exact text of request `request` (1-based, as {@link sessionRequests}
+ * numbers them): the LAST text block of that instruction, since the loop puts
+ * context (the project-memory block) first. Untruncated and unnormalised, so a
+ * regenerated request asks exactly what the person asked. `null` when the
+ * session has no such request.
+ */
+export function requestInstruction(messages: readonly AgentMessage[], request: number): string | null {
+  let seen = 0;
+  for (const message of messages) {
+    if (message.role !== 'user' || !isInstruction(message)) continue;
+    seen += 1;
+    if (seen !== request) continue;
+    const texts = message.content.filter((block) => block.type === 'text') as { text?: string }[];
+    return texts[texts.length - 1]?.text ?? null;
+  }
+  return null;
+}
+
+/**
+ * Regenerate the LAST answer of a local session, without touching it: fork the
+ * session at one request before the end (so the branch holds every request but
+ * the last), and return the branch with the last request's exact text, for the
+ * caller to run in it. The parent stays byte-identical, as every fork does, so
+ * the original answer is never lost. `null` when there is nothing to
+ * regenerate (no requests).
+ */
+export async function prepareRegenerate(
+  store: SessionStore,
+  workspaceRoot: string,
+  checkpoint: SessionCheckpoint,
+): Promise<{
+  readonly forked: SessionCheckpoint;
+  readonly instruction: string;
+  /** The files the request was asked with, verbatim; regenerating without them would ask a different question. */
+  readonly attachmentBlock?: string;
+  readonly request: number;
+} | null> {
+  const requests = sessionRequests(checkpoint.messages).length;
+  if (requests === 0) return null;
+  const instruction = requestInstruction(checkpoint.messages, requests);
+  if (instruction === null || instruction.trim() === '') return null;
+  const attachmentBlock = requestAttachmentBlock(checkpoint.messages, requests);
+  const forked = await store.fork(workspaceRoot, checkpoint.meta.id, requests - 1);
+  if (forked === null) return null;
+  return { forked, instruction, ...(attachmentBlock === null ? {} : { attachmentBlock }), request: requests };
+}
+
+/**
+ * The attachment block request `request` was sent with, verbatim, or null.
+ * Found by its opening marker, so the recalled-memory block -- which is
+ * recalled afresh on every request and must not be replayed -- is never
+ * mistaken for it.
+ */
+export function requestAttachmentBlock(messages: readonly AgentMessage[], request: number): string | null {
+  let seen = 0;
+  for (const message of messages) {
+    if (message.role !== 'user' || !isInstruction(message)) continue;
+    seen += 1;
+    if (seen !== request) continue;
+    const texts = message.content.filter((block) => block.type === 'text') as { text?: string }[];
+    const block = texts.slice(0, -1).find((t) => typeof t.text === 'string' && t.text.startsWith(`${ATTACHMENTS_OPEN}\n`));
+    return block?.text ?? null;
+  }
+  return null;
 }
 
 /**

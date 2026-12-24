@@ -121,6 +121,8 @@ export async function createContext(options: ContextOptions = {}): Promise<Conte
     width,
     write,
     showDiffs: config.showDiffs ?? false,
+    markdown: output.isTTY === true,
+    ascii,
   });
 
   const credentials = new CredentialStore();

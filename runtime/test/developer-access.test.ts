@@ -23,6 +23,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   EXTERNAL_ACCESS_PATH,
+  EXTERNAL_ACCESS_PORTAL_URL,
   ExternalAccessRefusal,
   diagnoseExternalAccess,
   enableExternalAccess,
@@ -48,9 +49,11 @@ describe('the four materially different disabled conditions', () => {
     const diagnosis = diagnoseExternalAccess({ ...base, authorityKindsAgree: false });
     expect(diagnosis.state).toBe('not-provisioned');
     expect(diagnosis.detail).toMatch(/no external MCP authority/i);
-    expect(diagnosis.state === 'not-provisioned' && diagnosis.remedy).toMatch(
-      EXTERNAL_ACCESS_PATH,
-    );
+    // The remedy names the signed-in page, never the raw route: a key can no
+    // longer change its own MCP authority (security ruling, 2026-12-24).
+    const remedy = diagnosis.state === 'not-provisioned' ? diagnosis.remedy : '';
+    expect(remedy).toContain(EXTERNAL_ACCESS_PORTAL_URL);
+    expect(remedy).not.toContain(EXTERNAL_ACCESS_PATH);
   });
 
   it('🔴 an access row with no role row is PARTIAL, the billing shape', () => {

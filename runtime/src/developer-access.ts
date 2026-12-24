@@ -40,6 +40,13 @@
 import { authorizationHeaders } from './transport/credentials.js';
 
 export const EXTERNAL_ACCESS_PATH = '/api/developer/sandbox/external-access';
+
+/**
+ * Where a person enables or revokes external MCP access: the API Keys page, signed in.
+ * Once the server refuses POST/DELETE from any API key (EXTERNAL_ACCESS_REQUIRES_SESSION),
+ * this is the only place it can be changed, so every remedy points here, never at the raw route.
+ */
+export const EXTERNAL_ACCESS_PORTAL_URL = 'https://developer.eventium.ai/keys';
 export const EXTERNAL_ACCESS_SCHEMA = 'eventium.developer.external-access.v1';
 
 /**
@@ -181,7 +188,7 @@ export function diagnoseExternalAccess(state: ExternalAccessState): ExternalAcce
     return {
       state: 'not-provisioned',
       detail: 'no external MCP authority has been granted for this account',
-      remedy: `enable it from a signed-in session: POST ${EXTERNAL_ACCESS_PATH}`,
+      remedy: `enable it on the API Keys page, signed in: ${EXTERNAL_ACCESS_PORTAL_URL}`,
     };
   }
 
@@ -194,7 +201,7 @@ export function diagnoseExternalAccess(state: ExternalAccessState): ExternalAcce
           'authority is incomplete — this is the shape a billing event leaves ' +
           'when it writes Atlas access alone'
         : 'an MCP role row exists but the Atlas access row does not',
-      remedy: `enable external access from a signed-in session to write both rows: POST ${EXTERNAL_ACCESS_PATH}`,
+      remedy: `enable external access on the API Keys page, signed in, to write both rows: ${EXTERNAL_ACCESS_PORTAL_URL}`,
     };
   }
 
@@ -205,7 +212,7 @@ export function diagnoseExternalAccess(state: ExternalAccessState): ExternalAcce
         'both authority rows exist but carry different kinds, which the MCP ' +
         'server treats as INVALID authority rather than partial — the refusal ' +
         'looks identical to having no access at all',
-      remedy: `re-enable to rewrite both rows from one grant: POST ${EXTERNAL_ACCESS_PATH}`,
+      remedy: `re-enable it on the API Keys page, signed in, to rewrite both rows from one grant: ${EXTERNAL_ACCESS_PORTAL_URL}`,
     };
   }
 
@@ -224,7 +231,7 @@ export function diagnoseExternalAccess(state: ExternalAccessState): ExternalAcce
     return {
       state: 'incomplete',
       detail: `both authority rows exist and agree, but ${failures.join(', and ')}`,
-      remedy: `re-enable to rewrite both rows from one grant: POST ${EXTERNAL_ACCESS_PATH}`,
+      remedy: `re-enable it on the API Keys page, signed in, to rewrite both rows from one grant: ${EXTERNAL_ACCESS_PORTAL_URL}`,
     };
   }
 
@@ -241,7 +248,7 @@ export function diagnoseExternalAccess(state: ExternalAccessState): ExternalAcce
       'role row and deliberately keeps Atlas access, because that row governs ' +
       'the REST surface too). Which row is inactive is not visible in this ' +
       'response',
-    remedy: `re-enable to reactivate both rows from one grant: POST ${EXTERNAL_ACCESS_PATH}`,
+    remedy: `re-enable it on the API Keys page, signed in, to reactivate both rows from one grant: ${EXTERNAL_ACCESS_PORTAL_URL}`,
   };
 }
 

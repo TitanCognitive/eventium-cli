@@ -29,6 +29,7 @@ import { gitTools } from './tools/git.js';
 import { searchTools } from './tools/search.js';
 import { shellTool } from './tools/shell.js';
 import { planTool } from './tools/plan.js';
+import { utilityTools } from './tools/utility.js';
 import { detectProjects, testTools, type ProjectKind } from './tools/tests.js';
 import type {
   ClientIdentity,
@@ -141,6 +142,9 @@ export async function createRuntime(options: CreateRuntimeOptions): Promise<Runt
     ...testTools,
     shellTool,
     planTool,
+    // Deterministic answers -- the time in any zone, arithmetic -- so a model
+    // neither estimates them nor declines them (CLI 0.3.15, 2026-12-24).
+    ...utilityTools,
   ]);
   if (options.additionalTools) {
     for (const tool of options.additionalTools) tools.replace(tool);

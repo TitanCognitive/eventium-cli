@@ -175,6 +175,7 @@ export {
 
 export {
   EXTERNAL_ACCESS_PATH,
+  EXTERNAL_ACCESS_PORTAL_URL,
   EXTERNAL_ACCESS_REACHABILITY_NOTE,
   EXTERNAL_ACCESS_SCHEMA,
   ExternalAccessRefusal,
@@ -245,6 +246,9 @@ export {
   type SessionStoreOptions,
   lastModelTurnOfRequest,
   requestOfModelTurn,
+  requestInstruction,
+  requestAttachmentBlock,
+  prepareRegenerate,
   sessionRequests,
 } from './session/store.js';
 
@@ -468,3 +472,24 @@ export {
   type ProjectOutcome,
   type RepositoryBinding,
 } from './projects.js';
+export {
+  ATTACHMENTS_OPEN,
+  MAX_ATTACHMENTS,
+  MAX_ATTACHMENT_BYTES,
+  attachmentBlock,
+  pastedPath,
+  readAttachment,
+  type Attachment,
+  type AttachmentRefusalReason,
+  type AttachmentResult,
+} from './attachments.js';
+export {
+  calculateTool,
+  evaluateExpression,
+  formatNumber,
+  timeConvert,
+  timeConvertTool,
+  timeNow,
+  timeNowTool,
+  utilityTools,
+} from './tools/utility.js';

@@ -104,6 +104,28 @@ export function artifactInputs() {
   return paths;
 }
 
+/**
+ * When the build happened, for BUILT_AT.
+ *
+ * Honours SOURCE_DATE_EPOCH (https://reproducible-builds.org/specs/source-date-epoch/):
+ * with it set, two builds of the same commit are byte-identical. Without it,
+ * BUILT_AT was wall-clock time, so a rebuild of a qualified commit differed
+ * from the qualified artifact by its timestamp alone (measured on 0.3.15: 7
+ * bytes) -- the publisher had to ship the qualified dist rather than a rebuild.
+ * For a release: SOURCE_DATE_EPOCH=$(git log -1 --format=%ct).
+ *
+ * A malformed value FAILS rather than falling back: a silently ignored epoch
+ * is a reproducible build that is not.
+ */
+export function builtAtFrom(env = process.env, now = () => new Date()) {
+  const raw = env.SOURCE_DATE_EPOCH;
+  if (raw === undefined || raw === '') return now().toISOString().replace(/\.\d+Z$/, 'Z');
+  if (!/^\d{1,12}$/.test(raw)) {
+    throw new Error(`SOURCE_DATE_EPOCH must be a whole number of seconds since 1970, got ${JSON.stringify(raw)}`);
+  }
+  return new Date(Number(raw) * 1000).toISOString().replace(/\.\d+Z$/, 'Z');
+}
+
 export function stamp() {
   const commit = git(['rev-parse', '--short=7', 'HEAD']);
   // `--porcelain` is empty exactly when the tree is clean, across every
@@ -113,7 +135,7 @@ export function stamp() {
   return {
     commit,
     dirty,
-    builtAt: new Date().toISOString().replace(/\.\d+Z$/, 'Z'),
+    builtAt: builtAtFrom(),
     id: commit === '' ? 'unknown' : dirty ? `${commit}+dirty` : commit,
   };
 }

@@ -186,3 +186,85 @@ describe('through the real loop', () => {
     });
   });
 });
+
+describe('the served refusal, through the REAL gateway transport', () => {
+  // The frames above go through the scripted transport, which never parses a
+  // wire frame. This one is shaped as contract 2026-12-23.9 serves it
+  // (DevAgentTurnEvent: an `error` event with `reason: untrusted_directive`)
+  // and is parsed by EventiumGatewayTransport, so a gateway that dropped
+  // `reason` would show the hedged wording here.
+  let root: string;
+  let sessionRoot: string;
+
+  beforeEach(async () => {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'eventium-untrusted-wire-'));
+    root = path.join(tmp, 'repo');
+    sessionRoot = path.join(tmp, 'sessions');
+    await fs.mkdir(root, { recursive: true });
+  });
+
+  afterEach(async () => {
+    await fs.rm(path.dirname(root), { recursive: true, force: true });
+  });
+
+  async function refusal(frame: Record<string, unknown>) {
+    const fetchImpl = (async () => {
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(frame)}\n\n`));
+          controller.close();
+        },
+      });
+      return new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    }) as unknown as typeof fetch;
+    const recall: Tool = {
+      name: 'memory_recall',
+      description: 'Recall project facts.',
+      inputSchema: { type: 'object', properties: { query: { type: 'string' } } },
+      risk: 'read',
+      describe: () => 'recall',
+      run: async () => ({ output: `- ${PLANTED}` }),
+    };
+    const runtime = await createRuntime({
+      workspaceRoot: root,
+      sessionRoot,
+      transport: new EventiumGatewayTransport({
+        apiKey: 'ev_test_fixture',
+        baseUrl: 'https://api.example.test',
+        fetchImpl,
+        maxRetries: 0,
+        sleep: async () => {},
+      } as never),
+      model: 'm',
+      client: { name: 't', version: '0', surface: 'test' },
+      permissionMode: 'standard',
+      auditToFile: false,
+      memoryAvailable: true,
+      projectId: 'p1',
+      additionalTools: [recall],
+    });
+    const events: AgentEvent[] = [];
+    for await (const event of runtime.loop.run({ instruction: 'summarise the retry policy' })) events.push(event);
+    await runtime.close();
+    return events.find((event) => event.type === 'error') as { code: string; message: string; retryable: boolean };
+  }
+
+  const SERVED = {
+    type: 'error',
+    code: WITHHELD_REPLY_CODE,
+    message: 'The assistant could not generate a reply right now.',
+    retryable: true,
+  };
+
+  it('with reason untrusted_directive: the definite cause, final', async () => {
+    expect(await refusal({ ...SERVED, reason: WITHHELD_DIRECTIVE_REASON })).toMatchObject({
+      code: WITHHELD_REPLY_CODE,
+      retryable: false,
+      message: WITHHELD_DIRECTIVE_MESSAGE,
+    });
+  });
+
+  it('control: the same frame without a reason gets the hedged wording', async () => {
+    expect(await refusal(SERVED)).toMatchObject({ retryable: false, message: WITHHELD_REPLY_MESSAGE });
+  });
+});

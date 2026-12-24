@@ -35,6 +35,7 @@ const ALLOWLIST = new Map<string, string>([
   ['cli/test/config-render.test.ts', 'renders a config whose workspaceRoot is a Windows path'],
   ['runtime/test/security.test.ts', 'checks resolveInWorkspace rejects an absolute Windows path escape'],
   ['runtime/test/exec-unc-cwd.test.ts', 'classifies drive vs UNC cwd for the shell relocation guard; the drive path is a non-filesystem test input'],
+  ['runtime/test/attachments.test.ts', 'parses the shapes Windows terminals paste when a file is dropped; the drive paths are non-filesystem test inputs'],
 ]);
 
 function testFiles(dir: string): string[] {

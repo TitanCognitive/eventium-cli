@@ -9,7 +9,15 @@
  * `/exit` should exit rather than being interpreted.
  */
 
-import { SessionStore, type SessionCheckpoint } from '@eventium/agent-runtime';
+import {
+  MAX_ATTACHMENTS,
+  SessionStore,
+  attachmentBlock,
+  pastedPath,
+  readAttachment,
+  type Attachment,
+  type SessionCheckpoint,
+} from '@eventium/agent-runtime';
 
 import type { ParsedArgs } from '../args.js';
 import { buildRuntime, runInstruction } from '../agent.js';
@@ -64,6 +72,9 @@ export async function runChat(
   }
 
   let exitCode = 0;
+  // Files attached with /attach (or a confirmed pasted path), sent with the
+  // NEXT request and then cleared.
+  const pending: Attachment[] = [];
 
   try {
     for (;;) {
@@ -77,14 +88,28 @@ export async function runChat(
       const instruction = input.trim();
       if (instruction === '') continue;
 
-      if (instruction.startsWith('/')) {
-        const outcome = await handleSlash(context, runtime, instruction);
+      if (instruction.startsWith('/') && !pastedPath(instruction)) {
+        const outcome = await handleSlash(context, runtime, instruction, pending);
         if (outcome === 'exit') break;
         continue;
       }
 
+      // A line that is nothing but a path is what a terminal pastes when a
+      // file is dragged onto it. Asked, never assumed: the same line could be
+      // a question about that path, and attaching sends the file's content.
+      const dropped = pastedPath(instruction);
+      if (dropped !== null && (await context.prompter.confirm(`Attach ${dropped} to your next message?`, true))) {
+        await attach(context, pending, dropped);
+        continue;
+      }
+
+      const files = pending.splice(0);
+      const block = attachmentBlock(files);
+      if (files.length > 0) {
+        write(style.dim(`  with ${files.map((file) => file.name).join(', ')}\n`));
+      }
       write('\n');
-      const result = await runInstruction(context, runtime, instruction);
+      const result = await runInstruction(context, runtime, instruction, block ? { attachmentBlock: block } : {});
       exitCode = result.exitCode;
 
       write('\n');
@@ -117,15 +142,55 @@ export async function runChat(
 
 type SlashOutcome = 'continue' | 'exit';
 
+/** Read one file onto the pending list, saying what happened either way. */
+async function attach(context: Context, pending: Attachment[], rawPath: string): Promise<void> {
+  const { style, write } = context;
+  if (pending.length >= MAX_ATTACHMENTS) {
+    write(`  ${style.warn(`At most ${MAX_ATTACHMENTS} files per message.`)} ${style.dim('/detach clears the list.')}\n\n`);
+    return;
+  }
+  const read = await readAttachment(rawPath, process.cwd());
+  if (!read.ok) {
+    write(`  ${style.warn('Not attached:')} ${read.message}\n\n`);
+    return;
+  }
+  pending.push(read.attachment);
+  write(
+    `  ${style.ok(context.glyphs.check)} ${style.bold(read.attachment.name)} ` +
+      `${style.dim(`(${read.attachment.bytes.toLocaleString('en-US')} bytes) goes with your next message.`)}\n\n`,
+  );
+}
+
 async function handleSlash(
   context: Context,
   runtime: Awaited<ReturnType<typeof buildRuntime>>,
   input: string,
+  pending: Attachment[],
 ): Promise<SlashOutcome> {
   const { style, write } = context;
   const [command, ...rest] = input.slice(1).split(/\s+/);
 
   switch (command) {
+    case 'attach': {
+      // The rest of the line as typed: a path may contain spaces.
+      const raw = input.slice(1 + (command?.length ?? 0)).trim();
+      if (raw === '') {
+        write(
+          pending.length === 0
+            ? `  ${style.dim('Nothing attached. /attach <path> adds a text file; dragging a file here pastes its path.')}\n\n`
+            : `${pending.map((file) => `  ${file.name} ${style.dim(`${file.bytes.toLocaleString('en-US')} bytes`)}`).join('\n')}\n\n`,
+        );
+        return 'continue';
+      }
+      await attach(context, pending, pastedPath(raw) ?? raw.replace(/^(['"])(.*)\1$/, '$2'));
+      return 'continue';
+    }
+
+    case 'detach':
+      write(`  ${style.dim(pending.length === 0 ? 'Nothing was attached.' : `Removed ${pending.length} attached file${pending.length === 1 ? '' : 's'}.`)}\n\n`);
+      pending.splice(0);
+      return 'continue';
+
     case 'exit':
     case 'quit':
       return 'exit';
@@ -141,6 +206,8 @@ async function handleSlash(
           `  ${style.bold('/permission')} show or change the permission mode`,
           `  ${style.bold('/audit')}      show what the agent has done this session`,
           `  ${style.bold('/sessions')}   list sessions for this repository`,
+          `  ${style.bold('/attach')}     attach a text file to your next message (or drag one here)`,
+          `  ${style.bold('/detach')}     remove the attached files`,
           `  ${style.bold('/clear')}      clear the screen`,
           '',
         ].join('\n'),

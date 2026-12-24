@@ -186,3 +186,27 @@ describe('CLI build identity', () => {
     expect(agent).not.toContain('eventium-cli/${VERSION}');
   });
 });
+
+describe('BUILT_AT honours SOURCE_DATE_EPOCH, so a rebuild can be byte-identical', () => {
+  // Without it, a rebuild of the qualified 0.3.15 commit differed from the
+  // qualified artifact by its timestamp alone (7 bytes), and the publisher had
+  // to ship the qualified dist instead of a rebuild.
+  it('uses the epoch when set, identically on every call', async () => {
+    const { builtAtFrom } = await generator();
+    const fixed = { SOURCE_DATE_EPOCH: '1766534400' };
+    expect(builtAtFrom(fixed)).toBe('2025-12-24T00:00:00Z');
+    expect(builtAtFrom(fixed, () => new Date(0))).toBe(builtAtFrom(fixed, () => new Date(9e12)));
+  });
+
+  it('control: without it, the clock is used', async () => {
+    const { builtAtFrom } = await generator();
+    expect(builtAtFrom({}, () => new Date('2026-01-02T03:04:05.678Z'))).toBe('2026-01-02T03:04:05Z');
+  });
+
+  it('refuses a malformed epoch rather than falling back to the clock', async () => {
+    const { builtAtFrom } = await generator();
+    for (const bad of ['12a', '-1', '1.5', ' 1']) {
+      expect(() => builtAtFrom({ SOURCE_DATE_EPOCH: bad }), bad).toThrow(/SOURCE_DATE_EPOCH/);
+    }
+  });
+});
